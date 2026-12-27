@@ -91,7 +91,9 @@ async function press(page, key, ms = 40) {
 // don't always match, so find whatever chromium is actually on disk.
 function findChromium() {
   const cache = path.join(process.env.HOME || '', 'Library/Caches/ms-playwright');
-  if (!fs.existsSync(cache)) return null;
+  const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const fallback = fs.existsSync(localChrome) ? localChrome : null;
+  if (!fs.existsSync(cache)) return fallback;
   const rel = HEADED
     ? ['chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
        'chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing']
@@ -107,7 +109,7 @@ function findChromium() {
       if (fs.existsSync(p)) return p;
     }
   }
-  return null;
+  return fallback;
 }
 
 

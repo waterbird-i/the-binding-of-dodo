@@ -32,6 +32,7 @@ const G = {
   familiars: [],
   particles: [],
   liveBombs: [],          // placed bombs ticking down in the current room
+  mapSource: null,
   mapOverlay: false,      // hold Tab (or tap the minimap): full floor map
   hudTop: 0,              // touch: HUD column drops below the corner buttons
   shake: 0,
@@ -42,6 +43,7 @@ const G = {
   floorNum: 1,
   stats: { kills: 0, items: 0, startTime: 0, time: 0 },
   toast: null,            // {title, desc, t}
+  mail: null, letter: null,
   floorIntro: null,       // {name, num, t, max} — banner shown entering a floor
   fadeT: 0,
   menuAnim: 0,
@@ -91,6 +93,42 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Tab' || e.code === 'Space' || FIRE_DIRS[e.code]) e.preventDefault();
   if (e.repeat) return;
   SFX.unlock();
+  if (G.confirmReplace) {
+    e.preventDefault();
+    if (e.code === 'Escape') G.confirmReplace = false;
+    if (e.code === 'Enter') beginNewDelivery();
+    return;
+  }
+  if (G.mail) {
+    e.preventDefault();
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') turnMail('prev');
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') turnMail('next');
+    if (['Enter', 'Space', 'Escape', 'KeyL', 'KeyO'].includes(e.code)) turnMail('close');
+    return;
+  }
+  if (G.state === 'menu' && !G.unlockPanel && e.code === 'KeyC') { resumeCheckpoint(); return; }
+  if (G.state === 'menu' && !G.unlockPanel && e.code === 'KeyO') { openMail('story'); return; }
+  if (G.state === 'dead' || G.state === 'win') {
+    if (e.code === 'Escape') returnToTitle();
+    else if (e.code === 'KeyL' && G.state === 'win') openMail('ending');
+    else if (e.code === 'Enter' || e.code === 'Space') confirmScreen();
+    return;
+  }
+  if (G.mapOverlay) {
+    // 切到暂停或图鉴后，松开先前按住的 Tab 不得复原战斗。
+    if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'KeyI') {
+      releaseInput();
+      if (e.code === 'KeyI') G.unlockPanel = true;
+    }
+    return;
+  }
+  if (G.paused && !G.unlockPanel && e.code === 'KeyM' && G.slotRaw && !G.saveWarning) { returnToTitle(); return; }
+  if (G.paused && !G.unlockPanel && e.code === 'KeyL') { openMail('archive'); return; }
+  if (G.state === 'play' && !G.paused && e.code === 'Enter') {
+    e.preventDefault();
+    confirmRoomAction();
+    return;
+  }
   keys[e.code] = true;
   if (FIRE_DIRS[e.code]) {
     if (!fireStack.includes(e.code)) fireStack.push(e.code);
@@ -109,14 +147,14 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.code === 'Backquote') { e.preventDefault(); toggleDev(); return; }
-  if (G.dev && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+  if (G.dev && G.state === 'play' && !G.paused && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
     e.preventDefault();
     devStepItem(e.code === 'BracketRight' ? 1 : -1);
     return;
   }
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (G.state === 'play' && !G.paused) G.mapOverlay = true;
+    openFullMap('tab');
     return;
   }
   if (e.code === 'KeyE' && G.state === 'play' && !G.paused) {
@@ -154,7 +192,10 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => {
   keys[e.code] = false;
-  if (e.code === 'Tab') { e.preventDefault(); G.mapOverlay = false; }
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    if (G.mapSource === 'tab') setPaused(false);
+  }
   const i = fireStack.indexOf(e.code);
   if (i >= 0) fireStack.splice(i, 1);
 });
@@ -167,11 +208,25 @@ canvas.focus();
 window.addEventListener('pointerdown', () => canvas.focus());
 canvas.addEventListener('pointerdown', e => {
   SFX.unlock();
+  const { x, y } = canvasXY(e);
+  if (G.confirmReplace) {
+    if (insideBox(x, y, REPLACE_NO)) G.confirmReplace = false;
+    else if (insideBox(x, y, REPLACE_YES)) beginNewDelivery();
+    return;
+  }
+  if (G.mail) { turnMail(mailHit(x, y)); return; }
+  if (G.state === 'dead' || G.state === 'win') {
+    if (insideBox(x, y, RESTART_BOX)) confirmScreen();
+    else if (insideBox(x, y, TITLE_BOX)) returnToTitle();
+    else if (G.state === 'win' && insideBox(x, y, ENDING_BOX)) openMail('ending');
+    return;
+  }
   if (G.paused) {
-    // tapping the codex or the full map closes it and resumes; otherwise the
-    // pause overlay keeps its one clickable region: the changelog doc link
+    // 点开的地图可点按关闭。用 Tab 打开的地图只由相应的松键事件关闭。
     if (G.unlockPanel) { G.unlockPanel = false; setPaused(false); return; }
-    if (G.mapOverlay) { G.mapOverlay = false; setPaused(false); return; }
+    if (G.mapOverlay) { if (G.mapSource === 'tap') setPaused(false); return; }
+    if (insideBox(x, y, PAUSE_TITLE_BOX) && G.slotRaw && !G.saveWarning) { returnToTitle(); return; }
+    if (insideBox(x, y, REREAD_BOX)) { openMail('archive'); return; }
     if (pauseDocLinkHit(e)) { window.open(LB_DOC_URL, '_blank'); return; }
     setPaused(false); return;
   }
@@ -180,10 +235,8 @@ canvas.addEventListener('pointerdown', e => {
     // the equivalent of holding Tab on a keyboard
     const pos = canvasXY(e);
     if (G.floorCurse !== 'lost' && minimapHit(pos.x, pos.y)) {
-      setPaused(true);
-      G.mapOverlay = true;   // after setPaused: pausing releases held input
-      SFX.item();
-    }
+      openFullMap('tap');
+    } else if (roomActionHit(pos.x, pos.y)) confirmRoomAction();
     return;
   }
   if (G.state === 'dumateOffer') {
@@ -196,6 +249,8 @@ canvas.addEventListener('pointerdown', e => {
     if (G.unlockPanel) { G.unlockPanel = false; return; }
     const pos = canvasXY(e);
     // the codex line doubles as a tap target so touch players can open it too
+    if (G.continueInfo && insideBox(x, y, CONTINUE_BOX)) { resumeCheckpoint(); return; }
+    if (insideBox(x, y, POST_BOX)) { openMail('story'); return; }
     if (menuDiffHit(pos.x, pos.y)) { cycleDifficulty(1); return; }
     if (menuCodexHit(pos.x, pos.y)) { G.unlockPanel = true; SFX.item(); return; }
     const hit = menuCharHit(pos.x, pos.y);
@@ -203,10 +258,9 @@ canvas.addEventListener('pointerdown', e => {
       menuRotateTo(hit);
       return;
     }
-    confirmScreen();
+    if (hit === G.charIdx || insideBox(x, y, startButton())) confirmScreen();
     return;
   }
-  if (G.state !== 'play') confirmScreen();
 });
 
 // ---------------- pointer hover ----------------
@@ -222,8 +276,22 @@ G.hoverPos = null;
 function hoverRegion(cx, cy) {
   const none = { kind: null, idx: -1 };
   if (cx == null) return none;
+  if (G.confirmReplace) {
+    if (insideBox(cx, cy, REPLACE_YES)) return { kind: 'replace', idx: -1 };
+    if (insideBox(cx, cy, REPLACE_NO)) return { kind: 'keep', idx: -1 };
+    return none;
+  }
+  if (G.mail) return { kind: mailHit(cx, cy), idx: -1 };
+  if (G.state === 'dead' || G.state === 'win') {
+    if (insideBox(cx, cy, RESTART_BOX)) return { kind: 'restart', idx: -1 };
+    if (insideBox(cx, cy, TITLE_BOX)) return { kind: 'title', idx: -1 };
+    if (G.state === 'win' && insideBox(cx, cy, ENDING_BOX)) return { kind: 'ending', idx: -1 };
+  }
   if (G.state === 'menu') {
     if (G.unlockPanel) return none;
+    if (insideBox(cx, cy, POST_BOX)) return { kind: 'post', idx: -1 };
+    if (G.continueInfo && insideBox(cx, cy, CONTINUE_BOX)) return { kind: 'continue', idx: -1 };
+    if (insideBox(cx, cy, startButton())) return { kind: 'start', idx: -1 };
     if (menuDiffHit(cx, cy)) return { kind: 'diff', idx: -1 };
     if (menuCodexHit(cx, cy)) return { kind: 'codex', idx: -1 };
     const i = menuCharHit(cx, cy);
@@ -234,10 +302,13 @@ function hoverRegion(cx, cy) {
     // the minimap before it swallowed every panel hit test
     if (G.paused) {
       if (G.mapOverlay || G.unlockPanel) return none;
+      if (insideBox(cx, cy, PAUSE_TITLE_BOX) && G.slotRaw && !G.saveWarning) return { kind: 'title', idx: -1 };
+      if (insideBox(cx, cy, REREAD_BOX)) return { kind: 'reread', idx: -1 };
       if (pauseDocLinkHitXY(cx, cy)) return { kind: 'doc', idx: -1 };
       const it = pauseItemHit(cx, cy);
       return it ? { kind: 'item', idx: it.i } : none;
     }
+    if (roomActionHit(cx, cy)) return { kind: 'action', idx: -1 };
     if (G.floorCurse !== 'lost' && minimapHit(cx, cy)) return { kind: 'map', idx: -1 };
     return none;
   }
@@ -269,9 +340,17 @@ function toggleCodex() {
     G.unlockPanel = !G.unlockPanel;
   } else if (G.state === 'play') {
     if (G.unlockPanel) { G.unlockPanel = false; setPaused(false); }
-    else { setPaused(true); G.mapOverlay = false; G.unlockPanel = true; }
+    else { setPaused(true); releaseInput(); G.unlockPanel = true; }
   } else return;
   SFX.item();
+}
+
+function returnToTitle() {
+  releaseInput();
+  G.state = 'menu'; G.paused = G.unlockPanel = false;
+  G.shake = 0; G.mail = null; G.slotStale = false;
+  G.dev = false;
+  refreshCheckpoint();
 }
 
 function confirmScreen() {
@@ -285,7 +364,12 @@ function confirmScreen() {
     SFX.thud();
     return;
   }
-  if (G.state === 'menu' || G.state === 'dead' || G.state === 'win') startRun();
+  if (G.state === 'menu') {
+    if (G.slotRaw !== null && !G.confirmReplace) { G.confirmReplace = true; releaseInput(); return; }
+    beginNewDelivery();
+    return;
+  }
+  if (G.state === 'dead' || G.state === 'win') startRun();
 }
 
 function menuSelectChar(step) {
@@ -313,7 +397,13 @@ let devIdx = -1;
 function toggleDev() {
   G.dev = !G.dev;
   // a run touched by dev mode (immunity / free items) never posts to the leaderboard
-  if (G.dev && G.state === 'play') G.devTainted = true;
+  if (G.dev && ['play', 'dumateOffer', 'dumateExec'].includes(G.state)) {
+    G.devTainted = true;
+    if (G.slotRunId === G.runId && G.slotRaw && ownsCheckpoint()) {
+      const slot = JSON.parse(G.slotRaw);
+      writeCheckpoint(JSON.stringify({ ...slot, tainted: true }));
+    }
+  }
   G.toast = { title: G.dev ? '开发者模式 开' : '开发者模式 关',
     desc: G.dev ? '[ / ] 逐个试道具　·　无敌　·　P 看面板' : '恢复正常游戏', t: 2.4 };
   SFX.item();
@@ -335,20 +425,29 @@ function devStepItem(step) {
 // Manual toggle with P/Esc; auto-pause whenever the tab/window loses focus so
 // the run never keeps ticking off-screen. Auto-pause never auto-resumes —
 // the player decides when to jump back in.
+function openFullMap(source) {
+  if (G.state !== 'play' || G.paused || G.floorCurse === 'lost') return;
+  setPaused(true);
+  G.mapSource = source;
+  G.mapOverlay = true;
+  SFX.item();
+}
+
 function setPaused(on) {
   if (G.state !== 'play' || G.paused === on) return;
   G.paused = on;
-  // overlays (pause panel / codex / full map) would sit under the stick and the
-  // shooting pad, so those fold away while one is up — the corner buttons stay
-  // (the pause icon flips to a play arrow through this same class)
+  // 暂停、图鉴、地图使用画布操作，收起战斗控件，避免遮挡或误触。
   touchUI.classList.toggle('overlay', on);
   if (on) {
     G.pauseStart = performance.now();
+    saveCheckpoint();
     G.pauseAnim = 0;   // drives the overlay's fade-in, so it restarts every pause
     releaseInput();
     lbRefresh(false);   // warm up the leaderboard panel (no-op when offline)
     SFX.pause(true);
   } else {
+    G.unlockPanel = false;
+    releaseInput();
     // don't let paused wall-clock time count toward the run timer
     G.stats.startTime += performance.now() - G.pauseStart;
     SFX.pause(false);
@@ -360,13 +459,25 @@ function togglePause() { setPaused(!G.paused); }
 function releaseInput() {
   for (const k in keys) keys[k] = false;
   fireStack.length = 0;
-  touch.moveX = 0; touch.moveY = 0; touch.fire = null;
+  resetTouchInput();
   G.mapOverlay = false;
+  G.mapSource = null;
 }
 
-window.addEventListener('blur', () => setPaused(true));
-document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
-window.addEventListener('pagehide', () => setPaused(true));
+function resetTouchInput() {
+  touch.moveX = 0; touch.moveY = 0; touch.fire = null;
+  if (touch.resetStick) touch.resetStick();
+}
+
+function pauseOnBlur() {
+  releaseInput();
+  if (G.state !== 'play') return;
+  G.unlockPanel = false;
+  setPaused(true);
+}
+window.addEventListener('blur', pauseOnBlur);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseOnBlur(); });
+window.addEventListener('pagehide', pauseOnBlur);
 
 // ---------------- bombs ----------------
 const BOMB_FUSE = 1.6, BOMB_RADIUS = 95, BOMB_DAMAGE = 26;
@@ -389,7 +500,9 @@ function updateBombs(dt) {
     b.t -= dt;
     if (b.t <= 0) bombExplode(b);
   }
+  const exploded = G.liveBombs.some(b => b.t <= 0);
   G.liveBombs = G.liveBombs.filter(b => b.t > 0);
+  if (exploded) saveCheckpoint();
 }
 
 function bombExplode(b) {
@@ -438,6 +551,7 @@ function useActiveItem() {
   a.charge = 0;
   G.toast = { title: a.def.name, desc: a.def.desc, t: 1.4 };
   a.def.use(G);
+  saveCheckpoint();
 }
 
 
@@ -458,6 +572,14 @@ if (IS_TOUCH) {
     const dispH = rot90 ? c.width : c.height;
     const reach = rot90 ? (c.right - pad.left) : (pad.bottom - c.top);
     G.hudTop = dispH ? Math.max(0, reach * (H / dispH) + 6) : 0;
+    // 按摇杆静止位置计算下方预览的可用宽度，拖动时不让文字跟手跳动。
+    const base = document.getElementById('stick-base');
+    const stick = base.getBoundingClientRect(), actions = document.getElementById('action-pad').getBoundingClientRect();
+    if (dispH && stick.width && actions.width && !base.style.left) {
+      const left = canvasXY({ clientX: stick.right, clientY: stick.bottom }).x + 8;
+      const right = canvasXY({ clientX: actions.left, clientY: actions.top }).x - 8;
+      G.previewSpace = { left: Math.max(0, left), right: Math.min(W, right) };
+    }
   };
   // Phones play in landscape, but plenty of mobile browsers never rotate the
   // viewport: in-app webviews (如流 etc.) are usually portrait-locked, and iOS
@@ -468,6 +590,7 @@ if (IS_TOUCH) {
   const syncRot = () => {
     const flip = window.innerHeight > window.innerWidth;
     if (flip !== rot90) {
+      resetTouchInput();
       rot90 = flip;
       document.body.classList.toggle('rot90', flip);
     }
@@ -496,11 +619,17 @@ if (IS_TOUCH) {
   const base = document.getElementById('stick-base');
   const knob = document.getElementById('stick-knob');
   let stickId = null, cx = 0, cy = 0;
+  touch.resetStick = () => {
+    stickId = null;
+    knob.style.transform = '';
+    base.style.left = base.style.top = base.style.bottom = '';
+  };
   // the pad scales with the screen (CSS vars), so every offset is measured
   // instead of hard-coded, and the knob rides on a transform
   const maxTravel = () => base.offsetWidth * 0.42;
   zone.addEventListener('touchstart', e => {
     e.preventDefault();
+    if (G.state !== 'play' || G.paused) return;
     const t = e.changedTouches[0];
     stickId = t.identifier;
     cx = t.clientX; cy = t.clientY;
@@ -509,8 +638,8 @@ if (IS_TOUCH) {
     // viewport point maps into it through the same 90° flip as canvasXY
     const lx = rot90 ? (cy - zr.top) : (cx - zr.left);
     const ly = rot90 ? (zr.right - cx) : (cy - zr.top);
-    base.style.left = (lx - half) + 'px';
-    base.style.top = (ly - half) + 'px';
+    base.style.left = clamp(lx - half, 0, zone.offsetWidth - 2 * half) + 'px';
+    base.style.top = clamp(ly - half, 0, zone.offsetHeight - 2 * half) + 'px';
     base.style.bottom = 'auto';
   }, { passive: false });
   zone.addEventListener('touchmove', e => {
@@ -540,31 +669,25 @@ if (IS_TOUCH) {
   const endStick = e => {
     for (const t of e.changedTouches) {
       if (t.identifier !== stickId) continue;
-      stickId = null;
       touch.moveX = 0; touch.moveY = 0;
-      knob.style.transform = '';
+      touch.resetStick();
     }
   };
   zone.addEventListener('touchend', endStick);
   zone.addEventListener('touchcancel', endStick);
-
-  // every touch button doubles as "close whatever overlay is up and resume"
-  const closeOverlays = () => { G.unlockPanel = false; G.mapOverlay = false; setPaused(false); };
 
   const dirVec = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
   document.querySelectorAll('.fire-btn').forEach(btn => {
     const d = btn.dataset.dir;
     btn.addEventListener('touchstart', e => {
       e.preventDefault();
-      if (G.paused) { closeOverlays(); return; }
-      touch.fire = dirVec[d];
-      if (G.state !== 'play') confirmScreen();
+      if (G.state === 'play' && !G.paused) touch.fire = dirVec[d];
     }, { passive: false });
     btn.addEventListener('touchend', e => { e.preventDefault(); if (touch.fire === dirVec[d]) touch.fire = null; }, { passive: false });
     // a call, a notification or a gesture can cancel a touch without ever
     // sending touchend; without this the direction stuck and the player kept
     // firing at whatever was in front of them until the next tap
-    btn.addEventListener('touchcancel', e => { e.preventDefault(); if (touch.fire === dirVec[d]) touch.fire = null; }, { passive: false });
+    btn.addEventListener('touchcancel', () => { if (touch.fire === dirVec[d]) touch.fire = null; });
     // keyboard: hold Enter/Space on a focused direction to keep firing that way.
     // stopPropagation for the same reason as bindKey — the global handler would
     // otherwise read Space as "use active item" on top of the shot.
@@ -573,9 +696,7 @@ if (IS_TOUCH) {
       e.preventDefault();
       e.stopPropagation();
       SFX.unlock();
-      if (G.paused) { closeOverlays(); return; }
-      touch.fire = dirVec[d];
-      if (G.state !== 'play') confirmScreen();
+      if (G.state === 'play' && !G.paused) touch.fire = dirVec[d];
     });
     btn.addEventListener('keyup', e => {
       if (e.code !== 'Enter' && e.code !== 'Space') return;
@@ -601,11 +722,12 @@ if (IS_TOUCH) {
       // on Enter/Space (start / confirm / resume), so without this a focused
       // 暂停 button would pause and then be immediately resumed by the global one.
       e.stopPropagation();
+      if (e.repeat) return;
       SFX.unlock();
       fn();
     });
     el.addEventListener('click', () => {
-      if (performance.now() - lastTouch < 700) return;   // already handled by touchstart
+      if (lastTouch && performance.now() - lastTouch < 700) return;   // already handled by touchstart
       SFX.unlock();
       fn();
     });
@@ -617,14 +739,12 @@ if (IS_TOUCH) {
     el.addEventListener('touchstart', e => {
       e.preventDefault();
       SFX.unlock();
-      if (G.paused) { closeOverlays(); return; }
-      if (G.state === 'play') fn();
+      if (G.state === 'play' && !G.paused) fn();
     }, { passive: false });
     // these are real <button>s, so a keyboard (touch laptop) or a screen reader's
     // virtual cursor can focus them — and until now Enter/Space did nothing
     bindKey(el, () => {
-      if (G.paused) { closeOverlays(); return; }
-      if (G.state === 'play') fn();
+      if (G.state === 'play' && !G.paused) fn();
     });
   };
   bindAction('btn-bomb', placeBomb);
@@ -640,10 +760,7 @@ if (IS_TOUCH) {
     }, { passive: false });
     bindKey(el, fn);
   };
-  bindTap('btn-pause', () => {
-    if (G.paused) closeOverlays();
-    else setPaused(true);
-  });
+  bindTap('btn-pause', () => setPaused(true));
   bindTap('btn-codex', toggleCodex);
 })();
 
@@ -676,9 +793,11 @@ function syncTouchButtons() {
   const live = G.state === 'play' && !G.paused;
   const bomb = live && !!p && p.bombs > 0;
   const item = live && !!p && !!p.active && p.active.charge >= p.active.def.cost;
-  const key = (bomb ? 'b' : '-') + (item ? 'i' : '-');
+  const key = (live ? 'play' : 'hidden') + (bomb ? 'b' : '-') + (item ? 'i' : '-');
   if (key === touchBtnState) return;
   touchBtnState = key;
+  touchUI.classList.toggle('inactive', !live);
+  touchUI.setAttribute('aria-hidden', String(!live));
   touchButtons.bomb.classList.toggle('off', !bomb);
   touchButtons.item.classList.toggle('off', !item);
 }
@@ -699,13 +818,15 @@ let srLast = '';
 function syncAnnounce() {
   const p = G.player;
   let msg = '';
-  if (G.state === 'menu') msg = '标题界面　按 Enter 开始';
-  else if (G.state === 'dead') msg = '你死了　按 Enter 再来一次';
-  else if (G.state === 'win') msg = '通关　按 Enter 再来一次';
-  else if (G.state === 'dumateOffer') msg = 'dumate 抉择　左右选择　Enter 确认';
-  else if (G.paused) msg = '已暂停　按 P 继续';
+  if (G.confirmReplace) msg = '新开将覆盖续局，请确认或取消';
+  else if (G.mail) msg = G.mail.pages[G.mail.index].join('　');
+  else if (G.state === 'menu') msg = IS_TOUCH ? '标题界面　点击开始投递' : '标题界面　按 Enter 开始';
+  else if (G.state === 'dead') msg = '退回重寄　' + G.deathSource;
+  else if (G.state === 'win') msg = G.dumateWin ? '隐藏胜利　此处仍有人收信' : '已送达';
+  else if (G.state === 'dumateOffer') msg = 'dumate 抉择　留下旧地址挑战，或把信寄出通关';
+  else if (G.paused) msg = IS_TOUCH ? '已暂停　点击继续' : '已暂停　按 P 继续';
   else if (G.toast) msg = G.toast.title + '，' + G.toast.desc;
-  else if (p) msg = '生命 ' + Math.ceil(p.hp / 2) + ' 心　金币 ' + p.coins + '　炸弹 ' + p.bombs;
+  else if (p) msg = '生命 ' + (G.floorCurse === 'unknown' ? '未知' : p.hp / 2 + ' 心') + '　金币 ' + p.coins + '　炸弹 ' + p.bombs;
   if (msg === srLast) return;
   srLast = msg;
   if (srLive) srLive.textContent = msg;
@@ -741,7 +862,7 @@ function syncMusic() {
 // ---------------- meta progress plumbing ----------------
 // Dev-tainted runs earn nothing — same anti-cheat rule as the leaderboard.
 function metaEvent(ev) {
-  if (G.devTainted) return;
+  if (G.devTainted || G.slotStale) return;
   const fresh = metaCheck(ev);
   for (const u of fresh) {
     G.newUnlocks.push(u);

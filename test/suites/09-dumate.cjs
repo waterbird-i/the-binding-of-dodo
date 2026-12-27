@@ -89,7 +89,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     // 开场 0.9s 内的确认被吞掉（防 Boss 战连打误触）
     resolveDumateOffer(false);
     out.guardHolds = G.state === 'dumateOffer';
-    // 见好就收 → 立即通关
+    // 把信寄出 → 立即通关
     G.dumateOffer.openedAt -= 2000;
     const snap = G.stats.time;
     resolveDumateOffer(false);
@@ -103,7 +103,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
   ok('抉择记录了本局 MEGA dodo 实战血量', trigger.offerHp);
   ok('抉择界面可渲染', trigger.offerDraws, trigger.err);
   ok('开场 0.9s 误触保护生效', trigger.guardHolds);
-  ok('见好就收 → 按击杀时成绩立即通关', trigger.declineWin);
+  ok('把信寄出 → 按击杀时成绩立即通关', trigger.declineWin);
 
   section('dumate 图鉴保密');
   const codex = await page.evaluate(() => {
@@ -122,12 +122,12 @@ module.exports = async ({ page, context, consoleErrors }) => {
       texts.length = 0;
       renderUnlockPanel();
       const virgin = { q: texts.some(t => t.includes('???')),
-        leak: texts.some(t => t.includes('让每一位 dodo')) };
+        leak: texts.some(t => /让每一位 dodo|dumate|否认现实/.test(t)) };
       // 通关过一次：条件如实展示
       META.totals.wins = 1;
       texts.length = 0;
       renderUnlockPanel();
-      const revealed = texts.some(t => t.includes('让每一位 dodo'));
+      const revealed = texts.some(t => t.includes('让每一位 dodo')) && !texts.some(t => /dumate|否认现实/.test(t));
       META.totals.wins = savedWins;
       if (savedUnlocked) META.unlocked.boss_dumate = true; else delete META.unlocked.boss_dumate;
       return { virgin, revealed };
@@ -153,14 +153,14 @@ module.exports = async ({ page, context, consoleErrors }) => {
     G.stats.startTime -= 2000;
     const d = G.enemies.find(e => e.isBoss);
     out.spawned = !!d && d.def.dumate === true && d.name === 'dumate';
-    out.hp20x = !!d && d.maxHpRef === Math.round(mega.maxHpRef * 20);
+    out.hp3x = !!d && d.maxHpRef === Math.round(mega.maxHpRef * 3);
     out.playing = G.state === 'play';
     out.supplies = G.room.pickups.filter(pk => pk.kind === 'soulheart').length >= 2;
     return out;
   });
   ok('条件满足时每次击杀 MEGA dodo 都会再弹抉择', fight.reOffer);
   ok('应战后 dumate 登场', fight.spawned);
-  ok('血量恰为本局 MEGA dodo 的 20 倍', fight.hp20x);
+  ok('血量恰为本局 MEGA dodo 的 3 倍', fight.hp3x);
   ok('应战后回到战斗状态', fight.playing);
   ok('决战前有魂心补给', fight.supplies);
 
@@ -220,16 +220,17 @@ module.exports = async ({ page, context, consoleErrors }) => {
     && slain.lb[1] > 0 && Math.abs(slain.preTime + slain.lb[1] - slain.total) < 0.05,
     JSON.stringify({ lb: slain.lb, pre: slain.preTime, total: slain.total }));
 
-  // 结算纸走死亡样式（标题「你死了」），账却按通关记
+  // 保留最后一击，但结算必须清楚标明隐藏胜利。
   const paper = await page.evaluate(() => {
     const texts = [];
-    const orig = drawCrayonText;
-    window.drawCrayonText = function (g, txt) { texts.push(String(txt)); return orig.apply(this, arguments); };
-    try { render(); } finally { window.drawCrayonText = orig; }
-    return { died: texts.some(tx => tx === '你死了'),
-      legend: texts.some(tx => tx.includes('没能走出地牢')) };
+    const crayon = drawCrayonText, fill = ctx.fillText;
+    window.drawCrayonText = function (g, txt) { texts.push(String(txt)); return crayon.apply(this, arguments); };
+    ctx.fillText = function (txt) { texts.push(String(txt)); return fill.apply(this, arguments); };
+    try { render(); } finally { window.drawCrayonText = crayon; delete ctx.fillText; }
+    return { died: texts.some(tx => /你死了|退回重寄|致命来源/.test(tx)),
+      legend: texts.includes('此处仍有人收信') && texts.some(tx => tx.includes('隐藏胜利')) };
   });
-  ok('结算纸是死亡样式，附讨伐注脚', paper.died && paper.legend, JSON.stringify(paper));
+  ok('结算写明隐藏胜利，没有误报死亡', !paper.died && paper.legend, JSON.stringify(paper));
 
   // 榜面样式：讨伐过 dumate 的记录显示为 主用时+(讨伐用时)
   const lbRow = await page.evaluate(() => {

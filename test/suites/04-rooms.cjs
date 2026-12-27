@@ -53,17 +53,20 @@ module.exports = async ({ page, context, consoleErrors }) => {
     p.invuln = 9999;
     G.enemies = [];                          // clear the guards, focus on purchases
     const w = G.room.shopItems.find(w => w.kind === 'item');
-    // 1) not enough coins: collide, expect denial toast and no purchase
+    // 靠近时只预览，确认时再检查是否买得起。
     p.coins = w.price - 1;
     p.x = w.x; p.y = w.y; p.vx = 0; p.vy = 0;
     updatePlay(1 / 60);
+    confirmRoomAction();
     const denied = { taken: w.taken, coins: p.coins, toast: G.toast && G.toast.title };
-    // 2) enough coins: same collision buys instantly
+    // 金币足够也要等确认。
     p.coins = w.price + 2;
     p.x = w.x; p.y = w.y;
     updatePlay(1 / 60);
+    const preview = !w.taken && p.coins === w.price + 2;
+    confirmRoomAction();
     return {
-      denied,
+      preview, denied,
       defId: w.def.id,
       taken: w.taken,
       coins: p.coins,
@@ -74,7 +77,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
   });
   ok('金币不足时无法购买', shopBuy.denied.taken === false && shopBuy.denied.coins >= 0);
   eq('金币不足有提示', shopBuy.denied.toast, '金币不足');
-  ok('金币足够碰撞即购得', shopBuy.taken === true);
+  ok('金币足够时靠近只预览，确认后购买', shopBuy.preview && shopBuy.taken === true);
   const coinBonus = shopBuy.defId === 'golden_key' ? 5 : (shopBuy.defId === 'lucky_penny' ? 8 : 0);
   eq('购买后正确扣款', shopBuy.coins, 2 + coinBonus);
   ok('道具效果已生效并计入统计', shopBuy.applied && shopBuy.items > 0);
@@ -93,10 +96,12 @@ module.exports = async ({ page, context, consoleErrors }) => {
     p.hp = p.maxHp;                          // full health: heart should be refused
     p.x = w.x; p.y = w.y; p.vx = 0; p.vy = 0;
     updatePlay(1 / 60);
+    confirmRoomAction();
     const fullBlocked = !w.taken && p.coins === 10;
-    p.hp = p.maxHp - 2;                      // now injured: same collision buys
+    p.hp = p.maxHp - 2;                      // 缺血时允许购买
     p.x = w.x; p.y = w.y;
     updatePlay(1 / 60);
+    confirmRoomAction();
     return { fullBlocked, taken: w.taken, coins: p.coins, healed: p.hp === p.maxHp };
   });
   ok('满血时不会浪费金币买红心', shopHeart.fullBlocked);

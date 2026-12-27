@@ -34,15 +34,35 @@ function rockAllowed(cx, cy) {
   return true;
 }
 
-function populateRocks(room) {
+// 所有模板都留出中心、门口与两侧绕行空间。危险路线的岩墙交错延伸。
+const COVER_LAYOUTS = {
+  stagger: [[3, 1], [3, 2], [4, 2], [8, 4], [9, 4], [9, 5]],
+  lanes: [[3, 3], [4, 3], [8, 3], [9, 3], [5, 1], [7, 5]],
+  islands: [[2, 2], [4, 4], [7, 1], [8, 2], [10, 4], [5, 5]],
+  wings: [[2, 2], [3, 2], [2, 4], [3, 4], [9, 2], [10, 2], [9, 4], [10, 4]],
+  risky: [[3, 0], [3, 1], [3, 2], [3, 3], [4, 3], [8, 3], [9, 3], [9, 4], [9, 5], [9, 6]],
+};
+
+function populateRocks(room, depth = 1, hard = false) {
   if (room.kind !== 'normal') return;
   const rng = mulberry32(room.seed);
   const layouts = ['scatter', 'corners', 'pillars', 'none'];
-  const layout = layouts[Math.floor(rng() * layouts.length)];
+  if (depth <= 2) layouts.push('stagger', 'lanes', 'islands', 'wings');
+  const layout = hard ? 'risky' : layouts[Math.floor(rng() * layouts.length)];
+  if (COVER_LAYOUTS[layout]) {
+    const flip = rng() < 0.5;
+    for (const [x, cy] of COVER_LAYOUTS[layout]) {
+      const cx = flip ? COLS - 1 - x : x;
+      if (rockAllowed(cx, cy)) room.rocks.push({ cx, cy });
+    }
+    return;
+  }
   if (layout === 'scatter') {
     for (let cy = 0; cy < ROWS; cy++)
       for (let cx = 0; cx < COLS; cx++)
-        if (rng() < 0.07 && rockAllowed(cx, cy)) room.rocks.push({ cx, cy });
+        if (rng() < 0.07 && rockAllowed(cx, cy) &&
+            !room.rocks.some(r => Math.abs(cx - r.cx) <= 1 && Math.abs(cy - r.cy) <= 1))
+          room.rocks.push({ cx, cy });
   } else if (layout === 'corners') {
     const pts = [[2, 1], [COLS - 3, 1], [2, ROWS - 2], [COLS - 3, ROWS - 2]];
     for (const [cx, cy] of pts) {
@@ -169,7 +189,7 @@ function generateFloor(depth, hard) {
     if (treasureRoom) break;
   }
   if (treasureRoom) {
-    if (!hard && chance(0.35)) {
+    if (!hard && chance(depth === 1 ? 0.62 : 0.35)) {
       // choice pair: two treasures share one fate — take one, the other
       // crumbles to dust (Isaac's alt-path "options" pedestals)
       for (const dx of [-75, 75]) {
@@ -177,13 +197,13 @@ function generateFloor(depth, hard) {
           pendingRandom: true, pool: 'treasure', choiceGroup: 1 });
       }
     } else {
-      // a quarter of treasure rooms offer a spacebar item instead of a passive
-      const active = chance(0.25);
+      // 首层提高双选率后，单座适当增配主动，保持主动出现率约 15%。
+      const active = chance(depth === 1 ? 0.4 : 0.25);
       treasureRoom.pedestals.push({ x: W / 2 - (hard ? 70 : 0), y: H / 2, def: null, anim: rand(10), taken: false,
-        pendingRandom: !active, pendingActive: active, pool: 'treasure' });
+        pendingRandom: !active, pendingActive: active, pool: 'treasure', doubleTake: !!hard });
       // the risky route pays double treasure
       if (hard) {
-        treasureRoom.pedestals.push({ x: W / 2 + 70, y: H / 2, def: null, anim: rand(10), taken: false,
+        treasureRoom.pedestals.push({ x: W / 2 + 70, y: H / 2, def: null, anim: rand(10), taken: false, doubleTake: true,
           pendingRandom: true, pool: 'treasure' });
       }
     }
@@ -281,7 +301,7 @@ function generateFloor(depth, hard) {
     }
   }
 
-  for (const room of rooms) populateRocks(room);
+  for (const room of rooms) populateRocks(room, depth, hard);
 
   start.visited = true;
   return { rooms, start, depth, hard: !!hard, name: FLOOR_NAMES[depth - 1] || 'BASEMENT' };
@@ -523,7 +543,7 @@ function drawFullMap(g, floor, current) {
   g.fillText('本 层 地 图', W / 2, py - 46);
   g.font = '13px ' + UI_SANS;
   g.fillStyle = 'rgba(216,204,176,0.55)';
-  g.fillText(IS_TOUCH ? '点击任意处继续' : '松开 Tab 继续', W / 2, py + gh + 34);
+  g.fillText(G.mapSource === 'tab' ? '松开 Tab 继续' : '点击任意处继续', W / 2, py + gh + 34);
   for (const r of known) {
     const x = px + (r.gx - minX) * (cell + gap);
     const y = py + (r.gy - minY) * (cell + gap);

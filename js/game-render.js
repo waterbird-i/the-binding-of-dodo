@@ -11,6 +11,8 @@ function render() {
     // the codex is an interface, not scenery: drawn above the grain so its 12px
     // condition lines stay readable (renderMenu no longer draws it itself)
     if (G.unlockPanel) renderUnlockPanel();
+    if (G.mail) renderMail();
+    if (G.confirmReplace) renderReplacePrompt();
     return;
   }
 
@@ -21,6 +23,8 @@ function render() {
 
   // blood stains
   for (const s of room.stains) drawStain(ctx, s);
+
+  drawLetter(ctx);
 
   // trapdoor
   if (room.trapdoor) {
@@ -85,9 +89,12 @@ function render() {
       // affordable deals glow, ones you can't pay for are greyed — the pedestal
       // itself now says whether the trade is possible, not just the tooltip
       const canPay = devilDealAfford(G.player, ped.devilPrice);
-      for (let i = 0; i < ped.devilPrice; i++) {
-        drawHeartShape(ctx, ped.x - (ped.devilPrice - 1) * 10 + i * 20, ped.y + 36, 11,
-          canPay ? '#c9231a' : '#4a3f38', canPay ? PAL.outline : '#2a221d');
+      const price = devilPriceFor(G.player, ped.devilPrice);
+      const soul = G.player.maxHp - price * 2 < 2;
+      const count = devilFreeDeal(G.player) ? 0 : soul ? devilSoulCost(G.player) / 2 : price;
+      for (let i = 0; i < count; i++) {
+        drawHeartShape(ctx, ped.x - (count - 1) * 10 + i * 20, ped.y + 36, 11,
+          canPay ? (soul ? '#9db6e8' : '#c9231a') : '#4a3f38', canPay ? PAL.outline : '#2a221d');
       }
     }
   }
@@ -148,7 +155,10 @@ function render() {
   for (const t of G.tears) drawTear(ctx, t);
   for (const s of G.eshots) drawEnemyShot(ctx, s);
   for (const b of G.beams) drawBeam(ctx, b);
-  for (const l of G.lasers) drawLaser(ctx, l);
+  for (const l of G.lasers) {
+    if (l.warm > 0) drawLaserLane(ctx, l.x, l.y, l.angle, l.len, l.w, l.du);
+    drawLaser(ctx, l);
+  }
   for (const o of G.orbits) drawOrbital(ctx, o);
   for (const pa of G.particles) {
     // expanding ground shockwave (处决 ring)
@@ -187,9 +197,10 @@ function render() {
   // item info cards float above everything else in the room: pedestals,
   // pickups and shop wares all show name + effect when the player is near
   const tips = [];
-  for (const ped of room.pedestals) {
+  const preview = roomPreview();
+  if (!preview) for (const ped of room.pedestals) {
     if (ped.taken || !ped.def) continue;
-    if (dist(ped.x, ped.y, p.x, p.y) < 90) {
+    if (dist(ped.x, ped.y, p.x, p.y) < 150) {
       const tip = { name: ped.def.name, desc: ped.def.desc, x: ped.x, y: ped.y };
       if (ped.devilPrice) {
         tip.priceLabel = '代价　' + devilDealLabel(p, ped.devilPrice);
@@ -200,7 +211,7 @@ function render() {
   }
   for (const pk of room.pickups) {
     if (pk.taken) continue;
-    if (dist(pk.x, pk.y, p.x, p.y) < 90) {
+    if (!preview && dist(pk.x, pk.y, p.x, p.y) < 118) {
       const t = { heart: ['红心', '回复一颗心!'], halfheart: ['半颗心', '回复半颗心!'],
         soulheart: ['魂心', '蓝色护心 先于红心消耗!'],
         coin: ['金币', '捡起来存进钱袋!'], chest: ['宝箱', '开启宝箱拿奖励!'],
@@ -215,22 +226,6 @@ function render() {
       ? { name: '献祭尖刺', desc: '祭坛已经餍足 不再回应', x: W / 2, y: H / 2 }
       : { name: '献祭尖刺', desc: '以血换取馈赠　已献祭 ' + (room.sacrifices || 0) + '/3',
           x: W / 2, y: H / 2 });
-  }
-  if (room.shopItems) {
-    for (const w of room.shopItems) {
-      if (w.near && !w.taken) {
-        tips.push({ name: w.def ? w.def.name : w.name,
-          desc: w.def ? w.def.desc : w.desc, price: w.price, x: w.x, y: w.y });
-      }
-    }
-  }
-  if (room.trapdoorHard && room.trapdoor) {
-    if (dist(room.trapdoor.x, room.trapdoor.y, p.x, p.y) < 90) {
-      tips.push({ name: '安稳之路', desc: '普普通通的下一层', x: room.trapdoor.x, y: room.trapdoor.y });
-    }
-    if (dist(room.trapdoorHard.x, room.trapdoorHard.y, p.x, p.y) < 90) {
-      tips.push({ name: '危险之路', desc: '敌人更强 但宝物翻倍!', x: room.trapdoorHard.x, y: room.trapdoorHard.y });
-    }
   }
   for (const t of tips) drawItemTooltip(ctx, t, G.player.coins);
 
@@ -262,8 +257,15 @@ function render() {
   // HUD text look furry. The interface now draws above them and stays crisp.
   applyPostFX(ctx);
 
-  renderHUD();
-  if (G.state === 'play' && G.floorIntro) renderFloorIntro();
+  // 最后一发命中后可能直接进入抉择，旧首领血条不能压在确认提示下。
+  if (G.state !== 'dumateOffer') {
+    renderHUD();
+    if (G.toast && !preview) renderToast();
+  }
+  if (G.state === 'play' && !G.paused) {
+    if (preview) drawRoomPreview(preview);
+    else if (G.floorIntro && room.kind === 'start') renderFloorIntro();
+  }
 
   if (G.state === 'play' && G.mapOverlay && G.floorCurse !== 'lost') drawFullMap(ctx, G.floor, G.room);
   if (G.state === 'dead') renderDeath();
@@ -272,7 +274,8 @@ function render() {
   if (G.state === 'dumateExec') renderDumateExec();
   // the map overlay stands in for the pause panel: on touch it opens by pausing
   if (G.paused && !G.mapOverlay) (G.unlockPanel ? renderUnlockPanel() : renderPause());
-  if (G.unlockPopups.length) renderUnlockPopups();
+  if (G.state === 'play' && !G.paused && !preview && G.unlockPopups.length) renderUnlockPopups();
+  if (G.mail) renderMail();
 }
 
 // Two screen-level readouts the game was missing entirely. Getting hit used to
@@ -297,7 +300,27 @@ function drawScreenDamage(g) {
   g.restore();
 }
 
+// 半透明带表示玩家中心会被命中的范围，虚线仍标示光束中心。
+function drawLaserLane(g, x, y, angle, len, width, du) {
+  g.save();
+  g.lineCap = 'round';
+  g.lineWidth = 2 * laserHitRadius(G.player, width);
+  g.strokeStyle = du ? 'rgba(104,130,255,0.22)' : 'rgba(169,64,221,0.22)';
+  g.beginPath(); g.moveTo(x, y);
+  g.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len);
+  g.stroke();
+  g.restore();
+}
+
 function drawEnemyByType(e) {
+  if (e.freezeT > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#bfeaff'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y - (e.z || 0), e.r + 7, -Math.PI / 2, TAU * e.freezeT / 5 - Math.PI / 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   // frost ring first, so it sits under the body
   if ((e.slowT || 0) > 0 && e.spawnT <= 0) drawFrostRing(e);
   // materialize animation: rises out of the floor, fades in, with a
@@ -335,7 +358,7 @@ function drawEnemyCore(e) {
   // the 2-frame hit-stop on the same enemy this reads as an impact, which is the
   // confirmation that was missing when every tear ending looked identical.
   const pop = 1 + 0.07 * clamp((e.hitPop || 0) / 0.12, 0, 1);
-  const k = (ref ? e.r / ref : 1) * pop;
+  const k = e.isBoss ? 1 : (ref ? e.r / ref : 1) * pop;
   const scaled = Math.abs(k - 1) > 0.01;
   if (scaled) {
     ctx.save();
@@ -358,6 +381,109 @@ function drawEnemyCore(e) {
   if (scaled) ctx.restore();
 }
 
+function roomPreview() {
+  if (G.state !== 'play' || G.paused) return null;
+  const r = G.room, p = G.player;
+  const fork = r.trapdoorHard && r.cleared;
+  const distance = o => dist(p.x, p.y, o.x, o.y);
+  const showcase = r.kind === 'treasure' || r.kind === 'devil';
+  const wares = (r.shopItems || []).filter(w => !w.taken && w.near);
+  const goods = wares.length ? wares : r.pedestals.filter(o => !o.taken && o.def &&
+    (showcase || ((fork || needsConfirmation(o)) && distance(o) < 150)));
+  if (fork) {
+    // 分岔房也有免费奖励。走近奖励先看效果，靠近出口再比较路线。
+    const gate = Math.min(distance(r.trapdoor), distance(r.trapdoorHard));
+    const action = roomAction();
+    if (!action && r.pickups.some(o => !o.taken && distance(o) < Math.min(118, gate))) return null;
+    if ((action && action.hard != null) || !goods.some(o => distance(o) < gate)) return {
+      title: '靠近出口确认路线',
+      cards: [
+        { target: r.trapdoor, name: '左 · 安稳之路', desc: '常规地形与敌群', cost: '正常奖励' },
+        { target: r.trapdoorHard, name: '右 · 危险之路', desc: '错位岩墙，敌人增援，首领更强', cost: '宝藏和首领奖励各两份' },
+      ],
+    };
+  }
+  if (!goods.length) return null;
+  const both = goods.some(o => o.doubleTake);
+  const one = goods.some(o => o.choiceGroup);
+  const title = one ? '只能选一件' : both ? '两件都能拿' :
+    (wares.length ? '商店' : r.kind === 'devil' ? '恶魔交易' : fork ? '首领奖励' : '宝藏');
+  const cards = goods.slice(0, 2).map(o => {
+    const def = o.def || o;
+    let cost = (o.price != null || needsConfirmation(o)) ? '靠近后确认' : '免费 · 碰撞获取';
+    if (o.devilPrice) cost = devilDealLabel(p, o.devilPrice);
+    if (o.price) cost = o.price + ' 金币';
+    if (def.active && p.active) cost = (o.price ? cost + ' · 舍弃 ' : '替换 ') + p.active.def.name;
+    if (o.price > p.coins) cost += ' · 金币不足';
+    else if (o.kind === 'heart' && p.hp >= p.maxHp) cost += ' · 已满血';
+    else if (o.kind === 'battery' && (!p.active || p.active.charge >= p.active.def.cost)) cost += ' · 暂时用不上';
+    else if (o.devilPrice && !devilDealAfford(p, o.devilPrice)) cost += ' · 生命不足';
+    const desc = p.charId === 'lost' && def.desc.includes('生命上限+')
+      ? def.desc.replace(/生命上限\+(\d+)/, (_, hearts) => '攻击 +' + lostHpToDmg(Number(hearts) * 2)).replace('并回满!', '')
+      : def.desc;
+    return { target: o, name: def.name, desc, cost };
+  });
+  return { title, cards, shop: !!wares.length };
+}
+
+function roomActionBox(action) {
+  return { x: W / 2 - 146, y: action.shop ? 58 : 166, w: 292, h: 56 };
+}
+
+function insideBox(x, y, b) {
+  return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+}
+
+function roomActionHit(x, y) {
+  const action = roomAction();
+  return action && insideBox(x, y, roomActionBox(action));
+}
+
+function drawRoomPreview(view) {
+  const action = roomAction();
+  // 从北门进入时把说明放到道具下方，窄屏留出左摇杆和右侧道具键。
+  const shopBelow = view.shop && (action || G.player.y < 248);
+  const below = !view.shop && !action && G.player.y < 200;
+  const compact = (below || shopBelow) && IS_TOUCH;
+  const y = shopBelow ? 262 : below ? (G.room.trapdoorHard ? 411 : 340) : 50;
+  const space = compact && G.previewSpace;
+  const limit = space ? Math.max(180, space.right - space.left) : W;
+  const width = Math.min(limit, view.cards.length === 2 ? (compact ? 470 : 628) : 390);
+  const x = space ? clamp((W - width) / 2, space.left, space.right - width) : (W - width) / 2;
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(22,14,9,0.94)';
+  ctx.fillRect(x, y, width, 108);
+  ctx.strokeStyle = '#b19158'; ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, width, 108);
+  ctx.font = 'bold 15px ' + UI_SANS; ctx.fillStyle = '#f5ce7f';
+  ctx.fillText(view.title, x + width / 2, y + 16, width - 14);
+  const cw = width / view.cards.length;
+  view.cards.forEach((card, i) => {
+    const cx = x + (i + 0.5) * cw;
+    if (i) { ctx.fillStyle = '#71522f'; ctx.fillRect(x + cw, y + 32, 2, 65); }
+    const hot = action && action.target === card.target;
+    if (hot) { ctx.fillStyle = 'rgba(219,171,77,0.16)'; ctx.fillRect(cx - cw / 2 + 4, y + 30, cw - 8, 74); }
+    ctx.fillStyle = hot ? '#ffdb78' : '#fff2cf';
+    ctx.font = 'bold 16px ' + UI_SERIF;
+    const side = view.cards.length === 2 && card.target.def ? (i ? '右 · ' : '左 · ') : '';
+    ctx.fillText(side + card.name, cx, y + 43, cw - 14);
+    ctx.font = '14px ' + UI_SANS; ctx.fillStyle = '#f0ddba';
+    ctx.fillText(card.desc, cx, y + 68, cw - 14);
+    ctx.fillStyle = /不足|已满|用不上/.test(card.cost) ? '#ff9e87' : '#badd9c';
+    ctx.fillText(card.cost, cx, y + 92, cw - 14);
+  });
+  if (action) {
+    const b = roomActionBox(action);
+    ctx.fillStyle = G.hover.kind === 'action' ? '#fff3be' : '#f3d48f';
+    ctx.strokeStyle = '#402d1c'; ctx.lineWidth = 3;
+    ctx.fillRect(b.x, b.y, b.w, b.h); ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.fillStyle = '#312315'; ctx.font = 'bold 17px ' + UI_SANS;
+    ctx.fillText((IS_TOUCH ? '确认 · ' : 'Enter · ') + action.label, W / 2, b.y + b.h / 2, b.w - 16);
+  }
+  ctx.restore();
+}
+
 function renderHUD() {
   const p = G.player;
   // on touch the left column slides below the corner buttons (see syncHudTop)
@@ -372,6 +498,14 @@ function renderHUD() {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillText('?', 54, 31);
     ctx.restore();
+  } else if (G.hudTop > 0 && p.maxHp + p.soulHp > 8 && roomPreview()) {
+    drawHeartShape(ctx, 28, 30, 12, '#c9231a', PAL.outline);
+    ctx.font = 'bold 14px ' + UI_SANS; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff0dc'; ctx.fillText(p.hp / 2 + '/' + p.maxHp / 2, 46, 31, 55);
+    if (p.soulHp) {
+      drawHeartShape(ctx, 115, 30, 11, '#9db6e8', PAL.outline);
+      ctx.fillText(String(p.soulHp / 2), 130, 31, 29);
+    }
   } else {
     drawHUDHearts(ctx, p.hp, p.maxHp, p.soulHp);
   }
@@ -402,7 +536,7 @@ function renderHUD() {
   ctx.fillText('× ' + p.bombs, 48, 87);
   // 生气 dodo: the rage meter sits beside the consumables
   if (p.charId === 'rage') {
-    const rx = 104, ry = 80, rw = 84, rh = 9;
+    const rx = 104, ry = 80, rw = roomPreview() ? 45 : 84, rh = 9;
     const k = p.rageMeter || 0;
     ctx.fillStyle = 'rgba(10,8,6,0.55)';
     ctx.fillRect(rx - 2, ry - 2, rw + 4, rh + 4);
@@ -413,13 +547,13 @@ function renderHUD() {
     ctx.strokeRect(rx, ry, rw, rh);
     ctx.fillStyle = rageBerserk(p) ? '#e8452f' : 'rgba(240,230,210,0.7)';
     ctx.font = 'bold 11px ' + UI_SANS;
-    ctx.fillText(rageBerserk(p) ? '暴走!' : '怒气', rx + rw + 6, ry + 8);
+    ctx.fillText(rageBerserk(p) ? '暴走!' : '怒气', rx, ry - 17);
   }
   // 暗黑 dodo: reaped soul flames toward the next half soul heart
   if (p.charId === 'dark') {
     ctx.fillStyle = '#8fb8dd';
     ctx.font = 'bold 12px ' + UI_SANS;
-    ctx.fillText('魂火 ' + ((p.soulSparks || 0) % 3) + ' / 3', 104, 88);
+    ctx.fillText('魂火 ' + ((p.soulSparks || 0) % 3) + ' / 3', 97, 88, 62);
   }
   // active item slot: icon in a frame, charge pips underneath
   if (p.active) {
@@ -501,9 +635,9 @@ function renderHUD() {
     ctx.restore();
   }
 
-  // item toast: it used to appear at full opacity and only fade out. Now it rises
-  // the last few pixels and fades in over ~0.16s, so a pickup announces itself.
-  if (G.toast) {
+}
+
+function renderToast() {
     const ta = toastAlpha();
     const rise = (1 - ta) * 10;
     ctx.save();
@@ -518,11 +652,10 @@ function renderHUD() {
     ctx.font = 'italic 17px ' + UI_SERIF;
     ctx.strokeStyle = 'rgba(23,17,12,0.9)';
     ctx.lineWidth = 4;
-    ctx.strokeText(G.toast.desc, W / 2, 122 + rise);
+    ctx.strokeText(G.toast.desc, W / 2, 122 + rise, W - 64);
     ctx.fillStyle = '#d8ccb0';
-    ctx.fillText(G.toast.desc, W / 2, 122 + rise);
+    ctx.fillText(G.toast.desc, W / 2, 122 + rise, W - 64);
     ctx.restore();
-  }
 }
 
 // Toasts store only a countdown, so the fade-in is measured here from the moment
@@ -541,7 +674,7 @@ function renderFloorIntro() {
   const a = clamp(Math.min((fi.max - fi.t) / 0.35, fi.t / 0.6), 0, 1);
   ctx.save();
   ctx.globalAlpha = a;
-  const bandY = H / 2 - 92, bandH = 150;
+  const bandY = H / 2 - 125, bandH = 226;
   const grad = ctx.createLinearGradient(0, bandY, 0, bandY + bandH);
   grad.addColorStop(0, 'rgba(8,5,3,0)');
   grad.addColorStop(0.25, 'rgba(8,5,3,0.78)');
@@ -551,14 +684,18 @@ function renderFloorIntro() {
   ctx.fillRect(0, bandY, W, bandH);
 
   ctx.textAlign = 'center';
-  ctx.font = 'bold 52px ' + UI_SERIF;
+  ctx.font = 'bold 40px ' + UI_SERIF;
   ctx.lineWidth = 8;
   ctx.strokeStyle = '#0f0a07';
-  ctx.strokeText(fi.name, W / 2, H / 2 - 14);
+  ctx.strokeText(fi.name, W / 2, H / 2 - 46);
   ctx.fillStyle = '#e8dcc0';
-  ctx.fillText(fi.name, W / 2, H / 2 - 14);
+  ctx.fillText(fi.name, W / 2, H / 2 - 46);
 
-  ctx.font = 'bold 20px ' + UI_SERIF;
+  const pen = HANDWRITING[(fi.num - 1) % 5];
+  ctx.font = pen[2] + '20px ' + UI_SERIF;
+  ctx.fillStyle = pen[1];
+  ctx.fillText(FLOOR_LETTERS[fi.num - 1], W / 2, H / 2 - 6, 620);
+  ctx.font = 'bold 16px ' + UI_SERIF;
   ctx.fillStyle = 'rgba(216,204,176,0.9)';
   ctx.fillText('第 ' + fi.num + ' 层　/　共 ' + FLOOR_COUNT + ' 层', W / 2, H / 2 + 28);
   if (fi.hard) {

@@ -6,8 +6,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
   const run = await page.evaluate(async () => {
     const log = [];
     const frame = () => new Promise(r => requestAnimationFrame(r));
-    // 强 build：Boss 血量按 60s 站桩输出封顶、不设下限（js/boss-core.js），
-    // 只有 DPS 够高才看得到设计血量曲线——弱 build 的上限断言在 02 套件
+    // 强化流程用例只验证十二层、轮换、连战和血量，不代表常规走位成绩。
     const godMode = () => { G.player.maxHp = 24; G.player.hp = 24; G.player.invuln = 5; G.player.damage = 400; };
     startRun();
     for (let floor = 1; floor <= FLOOR_COUNT; floor++) {
@@ -40,11 +39,11 @@ module.exports = async ({ page, context, consoleErrors }) => {
       }
       if (!G.room.trapdoor) return { error: 'floor ' + floor + ' trapdoor missing', log };
       G.player.x = G.room.trapdoor.x; G.player.y = G.room.trapdoor.y;
+      if (G.room.trapdoorHard) confirmRoomAction();
       for (let i = 0; i < 8 && G.floorNum === floor; i++) { godMode(); await frame(); }
     }
     // 设计血量对照表：断言「不按 DPS 抬下限」在页面上下文里查（Node 侧没有 BOSS_DEFS）
-    const defHp = {};
-    for (const d of BOSS_DEFS) defHp[d.id] = d.hp;
+    const defHp = BOSS_DEFS.map(d => d.hp);
     return { log, defHp, state: G.state, kills: G.stats.kills, time: G.stats.time,
       diffBossHp: diffMul('bossHp') };
   });
@@ -54,26 +53,20 @@ module.exports = async ({ page, context, consoleErrors }) => {
     eq('12 层各一个不同 Boss', new Set(run.log.slice(0, 12).map(b => b.id)).size, 12);
     ok('第 12 层触发第 13 个最终 Boss', !!run.log[12] && run.log[12].final === true,
       JSON.stringify(run.log[12] || null));
-    ok('Boss 血量随层数不降（窗口把早层抬上去，血表高处继续抬升）',
+    ok('Boss 血量随实际层数不降',
       run.log.slice(0, 12).every((b, i, a) => i === 0 || b.hp >= a[i - 1].hp),
       run.log.map(b => b.hp).join(','));
-    // 双边窗口的精确校验：hp = clamp(血表 × (难点层 1.2) × 难度旋钮, 下限, 上限)
-    const expectHp = (b) => {
-      const table = Math.round(run.defHp[b.id] * (b.hard ? 1.2 : 1) * run.diffBossHp);
-      if (!b.win) return table;
-      return Math.min(Math.max(table, b.win.lo), b.win.hi);
-    };
-    ok('每层 Boss 血量 = clamp(血表, 8s 站桩下限, 55s 站桩上限)',
+    const expectHp = b => Math.round(run.defHp[b.final ? 12 : b.floor - 1] * (b.hard ? 1.2 : 1) * run.diffBossHp);
+    ok('每层强装 Boss 血量按实际层数、路线与难度取基准',
       run.log.every(b => b.hp === expectHp(b)),
       run.log.map(b => b.id + ':' + b.hp + '/' + expectHp(b)).join(' '));
     ok('第 1 层教学血量不受窗口影响（无窗口记录且等于血表）',
-      !run.log[0].win && run.log[0].hp === run.defHp[run.log[0].id],
-      run.log[0].hp + ' vs ' + run.defHp[run.log[0].id]);
+      !run.log[0].win && run.log[0].hp === run.defHp[0],
+      run.log[0].hp + ' vs ' + run.defHp[0]);
     ok('其余各层血量严格落在窗口区间内',
       run.log.every(b => !b.win || (b.hp >= b.win.lo && b.hp <= b.win.hi)));
-    ok('各层血量抬升一律不超过血表 ×1.5', run.log.every(b =>
-      !b.win || b.win.lo <= Math.round(b.win.table * 1.5) + 1),
-      run.log.filter(b => b.win).map(b => b.win.lo + '/' + Math.round(b.win.table * 1.5)).join(' '));
+    ok('各层不因强装抬血，减负不超过两成', run.log.every(b =>
+      !b.win || (b.win.hi === b.win.table && b.win.lo >= Math.round(b.win.table * 0.8))));
     ok('不同章节地板配色不同', new Set(run.log.map(b => b.theme)).size >= 8,
       [...new Set(run.log.map(b => b.theme))].join(','));
     eq('击败最终 Boss 后通关', run.state, 'win');

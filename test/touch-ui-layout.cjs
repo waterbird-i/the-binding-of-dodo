@@ -52,6 +52,27 @@ async function layout() {
   eq('横屏下不启用 rot90 假横屏',
     await page.$eval('body', el => el.classList.contains('rot90')), false);
 
+  const tapGame = async (x, y) => {
+    const b = await box('#game');
+    const rotated = await page.evaluate(() => rot90);
+    if (rotated) await page.touchscreen.tap(b.x + b.w * (1 - y / 576), b.y + b.h * x / 960);
+    else await page.touchscreen.tap(b.x + b.w * x / 960, b.y + b.h * y / 576);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  };
+  const folded = () => page.evaluate(() => !document.getElementById('touch-ui').checkVisibility({ visibilityProperty: true }));
+  ok('标题收起战斗按钮', await folded());
+  await tapGame(110, 46);
+  ok('触摸旧邮局打开镇志', await page.evaluate(() => G.mail && G.mail.kind === 'story'));
+  await tapGame(715, 470);
+  eq('手指点下一页', await page.evaluate(() => G.mail && G.mail.index), 1);
+  await tapGame(480, 472);
+  await tapGame(480, 445);
+  ok('首次开场收起战斗按钮', await folded() && await page.evaluate(() => G.mail && G.mail.kind === 'intro'));
+  await tapGame(480, 472);
+  eq('跳过开场进入游戏', await page.evaluate(() => G.state), 'play');
+  ok('进入战斗亮出控件', !(await folded()));
+  await page.evaluate(() => document.fullscreenElement ? document.exitFullscreen().catch(() => {}) : null);
+  await page.waitForTimeout(200);
   section('左上角 暂停/图鉴');
   // --corner:clamp(30px, 9vh, 42px)；375 高时 9vh=33.75
   for (const [sel, name] of [['#btn-pause', '暂停'], ['#btn-codex', '图鉴']]) {
@@ -109,10 +130,11 @@ async function layout() {
   section('rot90 触摸坐标映射');
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(650);
-  // 旋转后画布中央 ≈ 视口 (187, 406)：菜单确认，对局应当开场
-  await page.touchscreen.tap(187, 406);
-  await page.waitForTimeout(300);
-  eq('旋转态下点画布中央可开局', await page.evaluate(() => G.state), 'play');
+  await tapGame(875, 72);
+  ok('竖屏点击小地图打开全图、停表并隐藏控件', await folded() &&
+    await page.evaluate(() => G.mapSource === 'tap' && G.paused));
+  await tapGame(480, 288);
+  ok('竖屏点击全图关闭并恢复', await page.evaluate(() => !G.paused && !G.mapOverlay));
   // 摇杆区旋转后落在视口左上；向"视口下方"划应映射为游戏里向右移动
   const cdp = await context.newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart',
@@ -193,17 +215,127 @@ async function layout() {
   });
   ok('没炸弹 / 没主动道具时按钮灰化，有了就恢复', btnState.off && btnState.on, JSON.stringify(btnState));
 
+  const repeat = await page.evaluate(() => {
+    const bomb = document.getElementById('btn-bomb');
+    const before = G.player.bombs;
+    for (const repeat of [false, true, true]) {
+      bomb.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', repeat, bubbles: true, cancelable: true }));
+    }
+    const spent = before - G.player.bombs;
+    startRun();
+    return spent;
+  });
+  eq('外接键盘持续按下触屏炸弹按钮只消耗一颗', repeat, 1);
   const fireCancel = await page.evaluate(() => {
     // 射击键的 touchcancel 兜底：来电/通知打断后方向不该粘住
     const btn = document.querySelector('.fire-btn[data-dir="up"]');
     const t = new Touch({ identifier: 12, target: btn, clientX: 0, clientY: 0 });
     btn.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
     const firing = !!touch.fire;
-    btn.dispatchEvent(new TouchEvent('touchcancel', { touches: [], changedTouches: [t], bubbles: true, cancelable: true }));
-    return { firing, afterCancel: touch.fire };
+    const cancel = new TouchEvent('touchcancel', { touches: [], changedTouches: [t], bubbles: true, cancelable: false });
+    let prevented = false;
+    cancel.preventDefault = () => { prevented = true; };
+    btn.dispatchEvent(cancel);
+    return { firing, afterCancel: touch.fire, prevented };
   });
-  ok('射击键按下即开火，touchcancel 后方向不残留',
-    fireCancel.firing && fireCancel.afterCancel === null, JSON.stringify(fireCancel));
+  ok('射击键按下即开火，系统中断后松开方向且不阻止 touchcancel',
+    fireCancel.firing && fireCancel.afterCancel === null && !fireCancel.prevented, JSON.stringify(fireCancel));
+  section('触屏翻信、交易与结局');
+  for (const [width, height] of [[812, 375], [390, 844], [568, 320], [320, 568]]) {
+    const label = width + '×' + height;
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(250);
+    const button = await box('#btn-pause');
+    await page.touchscreen.tap(button.x + button.w / 2, button.y + button.h / 2);
+    await page.waitForTimeout(200);
+    ok(label + ' 暂停收起全部战斗控件', await folded() && await page.evaluate(() => G.paused));
+    await tapGame(230, 106);
+    eq(label + ' 点来信重读', await page.evaluate(() => G.mail && G.mail.kind), 'archive');
+    await tapGame(480, 472);
+    ok(label + ' 关闭来信仍在暂停页', await page.evaluate(() => !G.mail && G.paused));
+    await tapGame(480, 528);
+    await page.evaluate(() => {
+      const tr = G.floor.rooms.find(r => r.kind === 'treasure');
+      enterRoom(tr, 'N');
+      tr.pedestals = [ITEM_BY_ID.hot_pepper, ITEM_BY_ID.triple_feather].map((def, i) =>
+        ({ x: 405 + 150 * i, y: 288, anim: 0, taken: false, def, choiceGroup: 1 }));
+      G.player.x = 405; G.player.y = 288; G.player.vx = G.player.vy = 0;
+      G.stats.items = 0;
+    });
+    await tapGame(480, 130);
+    ok(label + ' 仅点宝藏说明不拿取', await page.evaluate(() => G.stats.items === 0 && !!roomAction()));
+    await tapGame(480, 194);
+    ok(label + ' 确认键不被摇杆拦截，限选只入包一件', await page.evaluate(() =>
+      G.stats.items === 1 && G.player.itemsTaken.includes('hot_pepper') && G.room.pedestals.every(o => o.taken)));
+    await page.evaluate(() => {
+      const shop = G.floor.rooms.find(r => r.kind === 'shop');
+      enterRoom(shop, 'N'); G.enemies = []; shop.cleared = true;
+      const w = shop.shopItems[0];
+      w.taken = false; G.player.coins = 9;
+      equipActive(G.player, ACTIVE_BY_ID.act_freeze); G.player.active.charge = 0;
+      G.player.x = w.x; G.player.y = w.y; updatePlay(1 / 60);
+    });
+    await tapGame(480, 86);
+    ok(label + ' 点确认购买，金币和电池各结算一次', await page.evaluate(() =>
+      G.player.coins === 7 && G.player.active.charge === 1 && G.room.shopItems[0].taken));
+    await page.evaluate(() => {
+      G.player.invuln = 0; G.player.hp = 1;
+      hurtPlayer(G, 2, 400, 280, '敌方子弹');
+    });
+    await page.waitForTimeout(100);
+    ok(label + ' 死亡收起控件', await folded() && await page.evaluate(() => G.state === 'dead'));
+    await tapGame(630, 479);
+    eq(label + ' 结算回标题', await page.evaluate(() => G.state), 'menu');
+    await tapGame(480, 445);
+    ok(label + ' 重开直入，控件恢复', !(await folded()) && await page.evaluate(() => G.state === 'play'));
+    await page.evaluate(() => { openDumateOffer(G, { maxHpRef: 1000 }); });
+    await tapGame(654, 440);
+    ok(label + ' 隐藏抉择防误触且收起控件', await folded() && await page.evaluate(() => G.state === 'dumateOffer'));
+    await page.evaluate(() => { G.dumateOffer.openedAt -= 1000; });
+    await tapGame(654, 440);
+    eq(label + ' 把信寄出进入普通胜利', await page.evaluate(() => G.state), 'win');
+    await tapGame(480, 183);
+    eq(label + ' 可点击读完结局', await page.evaluate(() => G.mail && G.mail.kind), 'ending');
+    await tapGame(480, 472); await tapGame(322, 482);
+    eq(label + ' 同角色重新投递', await page.evaluate(() => G.state), 'play');
+  }
+  section('小屏安全区与北门预览');
+  for (const [width, height, insets] of [
+    [568, 320, { left: 44, right: 44, top: 0, bottom: 21 }],
+    [320, 568, { left: 0, right: 0, top: 47, bottom: 34 }],
+  ]) {
+    const label = width + '×' + height;
+    await page.setViewportSize({ width, height });
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
+    await page.waitForTimeout(550);
+    const b = await box('#game');
+    ok(label + ' 整张画布在安全区内且保持比例', b.x >= insets.left - 1 && b.y >= insets.top - 1 &&
+      b.x + b.w <= width - insets.right + 1 && b.y + b.h <= height - insets.bottom + 1 &&
+      Math.abs(Math.max(b.w, b.h) / Math.min(b.w, b.h) - 5 / 3) < 0.01, JSON.stringify(b));
+    const bounds = await page.evaluate(() => {
+      startRun();
+      enterRoom(G.floor.rooms.find(r => r.kind === 'treasure'), 'N');
+      G.room.pedestals = [ITEM_BY_ID.hot_pepper, ITEM_BY_ID.triple_feather].map((def, i) =>
+        ({ x: 405 + 150 * i, y: 288, anim: 0, taken: false, def, choiceGroup: 1 }));
+      const stick = document.getElementById('stick-base').getBoundingClientRect();
+      const actions = document.getElementById('action-pad').getBoundingClientRect();
+      const left = canvasXY({ clientX: stick.right, clientY: stick.bottom }).x;
+      const right = canvasXY({ clientX: actions.left, clientY: actions.top }).x;
+      const rects = [], stroke = ctx.strokeRect;
+      ctx.strokeRect = (x, y, w, h) => rects.push({ x, y, w, h });
+      try { drawRoomPreview(roomPreview()); } finally { ctx.strokeRect = stroke; }
+      return { left, right, panel: rects[0] };
+    });
+    const { left, right, panel } = bounds;
+    ok(label + ' 双选预览避开摇杆和道具键', panel && panel.x >= left && panel.x + panel.w <= right &&
+      panel.y + panel.h <= 576, JSON.stringify(bounds));
+    await page.evaluate(() => { G.player.x = 405; G.player.y = 288; });
+    await tapGame(480, 194);
+    eq(label + ' 带安全区时可点中确认键', await page.evaluate(() => G.stats.items), 1);
+  }
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+  await page.setViewportSize({ width: 812, height: 375 });
+  await page.waitForTimeout(300);
   await page.screenshot({ path: '/tmp/touch-ui-layout.png' });
   console.log('screenshot: /tmp/touch-ui-layout.png');
   await browser.close();

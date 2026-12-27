@@ -75,7 +75,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     // start a run as dark dodo through the real menu path
     G.state = 'menu';
     G.charIdx = CHAR_DEFS.findIndex(c => c.id === 'dark');
-    confirmScreen();
+    confirmScreen(); if (G.confirmReplace) confirmScreen();
     const p = G.player;
     out.started = G.state === 'play' && p.charId === 'dark';
     out.startSoul = p.soulHp === 6 && p.hp === 4 && p.maxHp === 4;
@@ -91,7 +91,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     // the plain dodo still rejects hearts at full health
     G.state = 'menu';
     G.charIdx = 0;
-    confirmScreen();
+    confirmScreen(); if (G.confirmReplace) confirmScreen();
     const p2 = G.player;
     p2.hp = p2.maxHp;
     G.room.pickups.push({ kind: 'halfheart', x: p2.x, y: p2.y, anim: 0, taken: false });
@@ -110,7 +110,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     const out = {};
     const idx = id => CHAR_DEFS.findIndex(c => c.id === id);
     // --- 生气 dodo: rage meter scales stats, low-hp enemies get executed ---
-    G.state = 'menu'; G.charIdx = idx('rage'); confirmScreen();
+    G.state = 'menu'; G.charIdx = idx('rage'); confirmScreen(); if (G.confirmReplace) confirmScreen();
     const p = G.player;
     out.rageStart = p.charId === 'rage' && p.rageMeter === 0;
     addRage(p, 0.5);
@@ -135,7 +135,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     updateRage(p, 1);
     out.rageDecays = p.rageMeter < 1;       // 满怒停手后 1s 开始消退
     // --- 暗黑 dodo: soul flames congeal, devil deals run cheaper, no holy rolls ---
-    G.state = 'menu'; G.charIdx = idx('dark'); confirmScreen();
+    G.state = 'menu'; G.charIdx = idx('dark'); confirmScreen(); if (G.confirmReplace) confirmScreen();
     const d = G.player;
     d.soulHp = 4; d.soulSparks = 2;
     absorbSoulflame(d);
@@ -145,7 +145,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     for (let i = 0; i < 400; i++) if (DARK_HOLY_BAN[randomItemDef([]).id]) holyLeak = true;
     out.holyBan = !holyLeak;
     // --- 迷失 dodo: hp converts to attack, devil deals are free, shield then death ---
-    G.state = 'menu'; G.charIdx = idx('lost'); confirmScreen();
+    G.state = 'menu'; G.charIdx = idx('lost'); confirmScreen(); if (G.confirmReplace) confirmScreen();
     const l = G.player;
     out.lostStart = l.maxHp === 1 && l.hp === 1 && l.shieldUp === true;
     // 初始两颗半星（5 半心）的上限折成攻击：3.5 + 5×3 = 18.5
@@ -170,7 +170,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     l.invuln = 0; hurtPlayer(G, 1, l.x + 10, l.y);
     out.lostDies = l.hp <= 0;
     // --- 赌徒 dodo: fortune rerolls per floor, shops go half price ---
-    G.state = 'menu'; G.charIdx = idx('gambler'); confirmScreen();
+    G.state = 'menu'; G.charIdx = idx('gambler'); confirmScreen(); if (G.confirmReplace) confirmScreen();
     const g = G.player;
     out.gamStart = g.charId === 'gambler' && g.coins === 15;
     out.gamMod1 = !!g.gambleMod;
@@ -224,8 +224,11 @@ module.exports = async ({ page, context, consoleErrors }) => {
     G.hardFloor = false; G.floorNum = 4; loadFloor();
     const r4 = await goBoss();
     out.fork4 = !!r4.trapdoor && !!r4.trapdoorHard && r4.trapdoor.x !== r4.trapdoorHard.x;
-    // stepping into the spiked hatch arms the risky floor 5
+    // A fork waits for an explicit selection even while standing on a hatch.
     G.player.x = r4.trapdoorHard.x; G.player.y = r4.trapdoorHard.y;
+    await frame();
+    out.waited = G.floorNum === 4;
+    confirmRoomAction();
     for (let i = 0; i < 8 && G.floorNum === 4; i++) { god(); await frame(); }
     out.floor5 = G.floorNum === 5;
     out.hardFlag = G.floor.hard === true;
@@ -252,6 +255,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
   });
   ok('第 1 层只有一个地道口', branch.floor1Single, JSON.stringify(branch));
   ok('第 4 层 Boss 后出现两个门', branch.fork4);
+  ok('踩上分岔出口须确认后才换层', branch.waited);
   ok('走危险门进入危险的第 5 层', branch.floor5 && branch.hardFlag);
   ok('危险层宝藏房放两个道具座', branch.doubleTreasure);
   ok('危险层敌人血量 ×1.35', branch.hpMul);

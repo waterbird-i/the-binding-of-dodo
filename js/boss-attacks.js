@@ -1,4 +1,5 @@
 'use strict';
+const SLAM_RADIUS = 80;
 const BOSS_ATTACKS = {
   // Monstro's "coughs up a big mess of tears": aimed spread, mixed bullet sizes
   vomit(G, e, dt) {
@@ -58,25 +59,27 @@ const BOSS_ATTACKS = {
     }
     if (e.phase === 2) {                       // rise out of the room
       e.vz -= 300 * dt; e.z += e.vz * dt;
-      if (e.z >= 400) { e.z = 400; e.vz = 0; e.phase = 3; e.t = 0.6; e.mark = { x: p.x, y: p.y }; }
+      if (e.z >= 400) { e.z = 400; e.vz = 0; e.phase = 3; e.t = 0.6; e.mark = { x: p.x, y: p.y, r: SLAM_RADIUS }; }
       return false;
     }
     if (e.phase === 3) {                       // hover and track the landing spot
-      if (e.t > 0.25) { e.mark = { x: p.x, y: p.y }; }
       const m = e.mark;
-      e.x += (m.x - e.x) * Math.min(1, dt * 5);
-      e.y += (m.y - e.y) * Math.min(1, dt * 5);
+      if (e.t > 0.25) { m.x = p.x; m.y = p.y; }
+      else m.locked = true;
+      // 锁定后本体与阴影一起对准落点，落下时不再追踪。
+      e.x = m.x; e.y = m.y;
       if (e.t <= 0) { e.phase = 4; e.vz = -80; }
       return false;
     }
     e.vz -= 2600 * dt; e.z += e.vz * dt;       // slam down
     if (e.z > 0) return false;
+    e.x = e.mark.x; e.y = e.mark.y;
     e.z = 0; e.vz = 0; e.squash = 0.9;
     G.shake = Math.max(G.shake, 15);
     SFX.thud();
     const n = e.rage ? 16 : 12;
     for (let i = 0; i < n; i++) bossShot(G, e, i / n * TAU, 230, 7, 1);
-    if (dist(p.x, p.y, e.x, e.y) < e.r + 34) hurtPlayer(G, 2, e.x, e.y);
+    if (dist(p.x, p.y, e.x, e.y) < e.mark.r - 1e-9) hurtPlayer(G, 2, e.x, e.y, 'Gluttono 砸地');
     e.mark = null;
     return true;
   },
@@ -164,7 +167,8 @@ const BOSS_ATTACKS = {
     e.t -= dt;
     if (e.phase === 0) {
       e.phase = 1; e.t = 0.55;
-      e.data.shots = e.rage ? 2 : 1;
+      if (e.data.shots == null) e.data.shots = e.rage ? 2 : 1;
+      e.data.beamWidth = e.rage ? 20 : 15;
       e.data.aim = aimAt(e, p);
       e.aimLine = e.data.aim;
       return false;
@@ -173,7 +177,7 @@ const BOSS_ATTACKS = {
       if (e.t > 0.12) e.data.aim = lerpAngle(e.data.aim, aimAt(e, p), Math.min(1, dt * 3));
       e.aimLine = e.data.aim;
       if (e.t > 0) return false;
-      spawnBeam(G, e.x, e.y, e.data.aim, 900, e.rage ? 20 : 15, false, 2);
+      spawnBeam(G, e.x, e.y, e.data.aim, 900, e.data.beamWidth, false, 2);
       e.aimLine = null;
       e.data.shots--;
       if (e.data.shots > 0) { e.phase = 0; e.t = 0; return false; }

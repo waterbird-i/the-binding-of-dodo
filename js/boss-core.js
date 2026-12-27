@@ -6,88 +6,85 @@
 //   attacks– 2..4 entries from BOSS_ATTACKS below
 // Isaac reference: bosses telegraph, then commit; below 50% hp they enrage
 // (shorter gaps, denser bullets), exactly like Monstro's second phase.
-// HP: a hand-written table, not a formula — floor 1 stays a gentle tutorial
-// fight, the rest climb from 900 to 20300 with the final boss at 40000. On top
-// of the table makeBoss puts hp inside a two-sided window around the player's
-// estimated standing-still dps: at most ~55s of sustained fire, at least 12s.
+// 血表按实际楼层索引，章节内交换首领不会交换难度。强装备可直接缩短战斗。
 // Touch damage steps up by chapter, so the late game actually bites.
 // Signature rule: every attack in BOSS_ATTACKS belongs to exactly ONE boss --
 // no two bosses share a move, so each fight teaches a fresh dodge.
 const BOSS_DEFS = [
   {
-    id: 'gluttono', name: 'Gluttono', hp: 300, r: 46, touchDamage: 2,
+    id: 'gluttono', name: 'Gluttono', hp: 200, r: 46, touchDamage: 2,
     form: 'blob', move: 'hop', pal: { skin: '#cf6f5f', dark: '#7a2b20' },
     features: { teeth: true, eyes: 2, mouth: 'wide' },
     attacks: ['vomit', 'hop3', 'slam'],
   },
   {
-    id: 'duodeno', name: 'Duodeno', hp: 900, r: 42, touchDamage: 2,
+    id: 'duodeno', name: 'Duodeno', hp: 420, r: 42, touchDamage: 2,
     form: 'worm', move: 'chase', pal: { skin: '#d8a98c', dark: '#8a5a3c' },
     features: { eyes: 2, mouth: 'round' },
     attacks: ['burrow', 'dash', 'aimed3'],
   },
   {
-    id: 'larvato', name: 'Larvato', hp: 1350, r: 40, touchDamage: 2,
+    id: 'larvato', name: 'Larvato', hp: 530, r: 40, touchDamage: 2,
     form: 'fly', move: 'hover', pal: { skin: '#3c3630', dark: '#1d1a17' },
     features: { wings: true, eyes: 2 },
     attacks: ['summon', 'swoop', 'bounce6'],
   },
   {
-    id: 'chubbler', name: 'Chubbler', hp: 1950, r: 52, touchDamage: 2,
+    id: 'chubbler', name: 'Chubbler', hp: 675, r: 52, touchDamage: 2,
     form: 'blob', move: 'still', pal: { skin: '#b8c48a', dark: '#5f6b3c' },
     features: { teeth: true, eyes: 1, mouth: 'wide' },
     attacks: ['ring', 'burstShot', 'cross'],
   },
   {
-    id: 'osseo', name: 'Osseo', hp: 2750, r: 44, touchDamage: 3,
+    id: 'osseo', name: 'Osseo', hp: 850, r: 44, touchDamage: 3,
     form: 'skull', move: 'strafe', pal: { skin: '#e6ddc6', dark: '#9d9377' },
     features: { eyes: 2, glow: '#7fd8e8' },
     attacks: ['teleport', 'mortar', 'boomerangs'],
   },
   {
-    id: 'mortuum', name: 'Mortuum', hp: 3800, r: 46, touchDamage: 3,
+    id: 'mortuum', name: 'Mortuum', hp: 1080, r: 46, touchDamage: 3,
     form: 'reaper', move: 'hover', pal: { skin: '#2c2a34', dark: '#15141b' },
     features: { eyes: 2, glow: '#c9231a' },
     attacks: ['laser', 'seekers', 'sweepLasers'],
   },
   {
-    id: 'utero', name: 'Utero', hp: 5200, r: 48, touchDamage: 3,
+    id: 'utero', name: 'Utero', hp: 1360, r: 48, touchDamage: 3,
     form: 'heart', move: 'still', pal: { skin: '#c1382f', dark: '#6d150f' },
     features: { eyes: 0, veins: true },
     attacks: ['rain', 'gapRings', 'aortaSpray'],
   },
   {
-    id: 'sanguino', name: 'Sanguino', hp: 7000, r: 50, touchDamage: 3,
+    id: 'sanguino', name: 'Sanguino', hp: 1720, r: 50, touchDamage: 3,
     form: 'blob', move: 'hop', pal: { skin: '#a3231a', dark: '#5c0f09' },
     features: { teeth: true, eyes: 3, mouth: 'wide' },
     attacks: ['lances', 'splitGlobs', 'bloodFrenzy'],
   },
   {
-    id: 'infernus', name: 'Infernus', hp: 9300, r: 50, touchDamage: 4,
+    id: 'infernus', name: 'Infernus', hp: 2180, r: 50, touchDamage: 4,
     form: 'demon', move: 'chase', pal: { skin: '#8e2b1c', dark: '#4a1109' },
     features: { horns: true, eyes: 2, glow: '#ffb43c', teeth: true },
     attacks: ['flameCone', 'firewall', 'emberSpray'],
   },
   {
-    id: 'seraphim', name: 'Seraphim', hp: 12200, r: 46, touchDamage: 4,
+    id: 'seraphim', name: 'Seraphim', hp: 2750, r: 46, touchDamage: 4,
     form: 'angel', move: 'strafe', pal: { skin: '#f2ece0', dark: '#b4aa92' },
     features: { wings: true, halo: true, eyes: 2 },
     attacks: ['halo', 'pillars', 'featherBurst'],
   },
   {
-    id: 'auricus', name: 'Auricus', hp: 15800, r: 50, touchDamage: 4,
+    id: 'auricus', name: 'Auricus', hp: 3460, r: 50, touchDamage: 4,
     form: 'idol', move: 'still', pal: { skin: '#d9b53a', dark: '#8a6d1d' },
     features: { crown: true, eyes: 2, glow: '#fff2a8' },
     attacks: ['spiral', 'wallSqueeze', 'volleyHold'],
   },
   {
-    id: 'umbra', name: 'Umbra', hp: 20300, r: 48, touchDamage: 4,
+    id: 'umbra', name: 'Umbra', hp: 4380, r: 48, touchDamage: 4,
     form: 'shadow', move: 'hover', pal: { skin: '#191519', dark: '#000000' },
     features: { eyes: 2, glow: '#e8e2d0' },
     attacks: ['phantomDash', 'shadowSnake', 'watchers'],
   },
   {
-    id: 'mega_dodo', name: 'MEGA dodo', hp: 40000, r: 54, touchDamage: 4, final: true,
+    id: 'mega_dodo', name: 'MEGA dodo', hp: 5600, r: 54, touchDamage: 4, final: true,
     form: 'dodo', move: 'hop', pal: { skin: '#ffffff', dark: '#b9b1a3' },
     features: { crown: true, eyes: 2 },
     attacks: ['windmill', 'eggBombs', 'megaBeam', 'skyfall', 'apocalypse'],
@@ -95,25 +92,29 @@ const BOSS_DEFS = [
 ];
 
 const FINAL_BOSS_DEF = BOSS_DEFS[BOSS_DEFS.length - 1];
-function bossDefForFloor(depth) { return BOSS_DEFS[clamp(depth, 1, 12) - 1]; }
+function bossDefForFloor(depth) {
+  let i = clamp(depth, 1, 12) - 1;
+  if (depth >= 3 && depth <= 8) {
+    const chapter = Math.floor(i / 2);
+    if (withRng(floorSeed(G.runSeed, chapter, 0xb055), () => chance(0.5))) i ^= 1;
+  }
+  return BOSS_DEFS[i];
+}
 
 // ---- dumate：隐藏终极 Boss（不进 BOSS_DEFS 序列，不占任何楼层）----
 // 登场条件与流程见 js/game-flow.js：全部角色通关后，击杀 MEGA dodo 时可选
-// 挑战。血量在登场时按「本局 MEGA dodo 实战血量 × 20」写入，这里的 hp 只是
+// 挑战。血量在登场时按「本局 MEGA dodo 实战血量 × 3」写入，这里的 hp 只是
 // 兜底数值；gapMul 把出招间隔压到常规 Boss 的 2/3，配合更大的副技能编制
 // （平时主 + 2 副，狂暴主 + 3 副），压迫感全面高于 MEGA dodo。
 const DUMATE_DEF = {
-  id: 'dumate', name: 'dumate', hp: 800000, r: 60, touchDamage: 5,
+  id: 'dumate', name: 'dumate', hp: 16800, r: 60, touchDamage: 5,
   final: true, dumate: true, gapMul: 0.65,
   form: 'dumate', move: 'hover', pal: { skin: '#8f9df5', dark: '#4552c9' },
   features: { eyes: 2 },
   attacks: ['forkStorm', 'byteRain', 'gravityWell', 'firewallGrid', 'mirrorPhantoms', 'overwrite'],
 };
 
-// Rough per-second output of the current build, assuming shots land. The boss
-// hp window is sized from this, so anything the player can output has to be in
-// here — the aura / orbit / splash terms below were missing once and let a
-// Godhead build melt bosses far faster than the window intended.
+// 仅以预估输出判断极弱组合的减负幅度。强装、暴走和高射速不会反向提高基准。
 function estimatePlayerDPS(p) {
   let perShot, cycle;
   if (p.laser) {
@@ -125,11 +126,7 @@ function estimatePlayerDPS(p) {
     cycle = p.fireDelay;
   }
   let dps = perShot / cycle;
-  // 生气 dodo: the meter scales damage and fire rate together, and a boss fight
-  // keeps it pinned at berserk — hits, kills and pain all feed it, and it only
-  // drains after 2s out of combat. Size the window for that ceiling, not for the
-  // meter the player happened to walk in with, or a berserk build still melts a
-  // boss sized for a fifth of its output. No-op for every other character.
+  // 生气 dodo 按暴走上限估算，避免在入场未涨怒时误判为弱组合。
   if (p.charId === 'rage') dps *= RAGE_BERSERK_DMG / RAGE_BERSERK_FIRE;
   if (p.crit > 0) dps *= 1 + p.crit * (p.critMul - 1);
   if (p.familiars > 0) dps += p.familiars * Math.max(2, p.damage * 0.5) / 0.7;
@@ -139,53 +136,28 @@ function estimatePlayerDPS(p) {
   if (p.orbitals > 0) dps += p.orbitals * (p.damage * 0.55) / 0.5;
   // Godhead-style aura: a ticking damage source the estimator used to ignore
   if (p.tearAura > 0) dps += p.tearAura / 0.22;
-  // splash and split tears damage more than one body per shot
-  // splash and split tears damage more than one body per shot. A hit + its own
-  // landing explosion is 1 + 0.7 = 1.7× on the primary target (explodeAt deals
-  // damage*0.7), and the old 1.15 here let explosion builds melt bosses.
+  // 直击同时吃到落点爆炸时，主目标承受 1 + 0.7 倍伤害。
   if (p.explosive > 0) dps *= 1.7;
   if (p.split > 0) dps *= 1 + p.split * 0.25;
   return dps;
 }
 
-// Boss hp is a two-sided window around the player's standing-still output:
-// never more than BOSS_CAP_FIGHT_SECONDS of sustained fire (a fight can't turn
-// into a war of attrition), and never less than BOSS_MIN_FIGHT_SECONDS — but the
-// floor is capped at BOSS_MAX_INFLATE × the table hp, and that cap is the whole
-// point: a proportional floor with no ceiling is an absolute rubber band, so
-// every build strong enough to reach it would get the exact same fight length
-// and a build twice as strong would feel identical. With the cap, reaching the
-// floor is what a good build earns (BOSS_MIN_FIGHT_SECONDS of work), and
-// *outgrowing* the cap is what actually buys a speed kill — the fight time keeps
-// falling as the build gets stronger. Floor 1 stays a tutorial fight.
-const BOSS_CAP_FIGHT_SECONDS = 55;
-const BOSS_MIN_FIGHT_SECONDS = 8;
-const BOSS_MAX_INFLATE = 1.5;
-
 function makeBoss(def, x, y) {
-  let hp = def.hp;
-  let win = null;   // recorded so tests (and tuning) can see what the window did
-  // the risky route grows a meaner boss; applied before the window so the ×1.2
-  // still reads as "meaner than the safe route" for the same player
-  if (typeof G !== 'undefined' && G.floor && G.floor.hard) hp = Math.round(hp * 1.2);
-  if (G.floorNum > 1) {
-    // the preset's bossHp knob. Floors 2+ scale with the preset
-    hp = Math.round(hp * diffMul('bossHp'));
+  const mini = G.room && G.room.kind === 'miniboss';
+  const depth = mini ? Math.max(1, G.floorNum - 2) : G.floorNum;
+  const base = def.final ? def.hp : BOSS_DEFS[depth - 1].hp;
+  let hp = Math.round(base * (depth === 1 ? diffMul('openingBoss') : diffMul('bossHp')));
+  if (G.floor && G.floor.hard) hp = Math.round(hp * 1.2);
+  let win = null;
+  if (depth > 1) {
     const dps = estimatePlayerDPS(G.player);
-    const lo = Math.max(1, Math.min(
-      Math.round(dps * BOSS_MIN_FIGHT_SECONDS * diffMul('bossMin')),
-      Math.round(hp * BOSS_MAX_INFLATE)));
-    const hi = Math.max(lo, Math.round(dps * BOSS_CAP_FIGHT_SECONDS * diffMul('bossCap')));
-    win = { dps, lo, hi, table: hp };
-    hp = clamp(hp, lo, hi);
-  } else {
-    // 第 1 层是教学战：三档都不进血量窗口（弱 build 不会被抬、强 build 不会被压），
-    // 但轻松档另有一个开局血量旋钮。原来的规则是三档都钉死 300，理由是「第一个
-    // Boss 对所有人一样」；实际后果是刚下地牢、手上零道具的裸装 dodo（8.3 DPS）
-    // 要在 Gluttono 面前站桩硬射 36 秒，这是全程手感最差的一场仗。现在标准 /
-    // 硬核仍然是 300（openingBoss 未定义 → ×1），轻松档 ×0.65 = 195 血。
-    hp = Math.round(hp * diffMul('openingBoss'));
+    // 第二层固定。此后仅在理论输出连 90 秒都打不完时，按差额的 20% 减负。
+    const lo = depth === 2 ? hp : Math.round(hp * 0.8);
+    win = { dps, lo, hi: hp, table: hp };
+    hp = clamp(hp - Math.round(Math.max(0, hp - dps * 90) * 0.2), lo, hp);
   }
+  const opening = depth === 2 && !mini && !def.final
+    ? withRng(floorSeed(G.runSeed, depth, 0xaffe), () => pick(def.attacks)) : null;
   return {
     type: 'boss', isBoss: true, def, name: def.name,
     x, y, vx: 0, vy: 0, z: 0, vz: 0,
@@ -193,7 +165,7 @@ function makeBoss(def, x, y) {
     touchDamage: def.touchDamage || 2,
     anim: rand(10), flash: 0, dead: false, knockX: 0, knockY: 0,
     spawnT: 0.9, spawnMax: 0.9, squash: 0, mouthOpen: 0, fade: 1,
-    state: 'idle', t: 1.2, atk: null, phase: 0, data: {}, casts: null, primaryDone: false,
+    state: 'idle', opening, t: 1.2, atk: null, phase: 0, data: {}, casts: null, primaryDone: false,
     mark: null, marks: null, aimLine: null, rage: false, hops: 0, angle: rand(TAU),
   };
 }
@@ -217,7 +189,8 @@ function updateBossAI(G, e, dt) {
     e.t -= dt;
     bossMove(G, e, dt);
     if (e.t <= 0) {
-      e.atk = pick(e.def.attacks);
+      e.atk = e.opening || pick(e.def.attacks);
+      e.opening = null;
       e.state = 'atk';
       e.phase = 0;
       e.t = 0;

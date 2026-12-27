@@ -60,15 +60,21 @@ function updatePlay(dt) {
     spawnPlayerTears(G, fd[0], fd[1]);
   }
 
+  if (G.state !== 'play') return;
   updateTears(G, wdt);
-  updateEnemies(G, wdt);
+  if (G.state !== 'play') return;
+  updateEnemies(G, wdt, dt);
+  if (G.state !== 'play') return;
   updateEnemyShots(G, wdt);
+  if (G.state !== 'play') return;
   updateBeams(G, wdt);
   updateLasers(G, wdt);
+  if (G.state !== 'play') return;
   updateOrbitals(G, wdt);
   updateFamiliars(G, wdt);
   updateParticles(G, wdt);
   updateBombs(wdt);
+  if (G.state !== 'play') return;
 
   // --- pickups ---
   for (const pk of G.room.pickups) {
@@ -119,7 +125,9 @@ function updatePlay(dt) {
       }
     }
   }
+  const collected = G.room.pickups.some(pk => pk.taken);
   G.room.pickups = G.room.pickups.filter(pk => !pk.taken);
+  if (collected || G.checkpointPending) saveCheckpoint();
 
   // --- item pedestals ---
   for (const ped of G.room.pedestals) {
@@ -127,133 +135,12 @@ function updatePlay(dt) {
     ped.swapT = Math.max(0, (ped.swapT || 0) - dt);
     ped.denyT = Math.max(0, (ped.denyT || 0) - dt);
     if (ped.taken || !ped.def || ped.swapT > 0) continue;
-    if (dist(ped.x, ped.y, p.x, p.y) < 26 + p.r) {
-      // devil deal: pay in hearts before anything is granted
-      if (ped.devilPrice) {
-        if (!devilDealAfford(p, ped.devilPrice)) {
-          if (ped.denyT <= 0) {
-            ped.denyT = 1.2;
-            SFX.deny();
-            G.toast = { title: '生命不足', desc: '恶魔对你的躯壳不感兴趣', t: 1.4 };
-          }
-          continue;
-        }
-        devilDealPay(p, ped.devilPrice);
-        clampPlayerStats(p);
-        spawnBlood(G, p.x, p.y, 10);
-        SFX.hurt();
-      }
-      if (ped.def.active) {
-        // spacebar item: swap with whatever is currently held
-        const old = equipActive(p, ped.def);
-        noteItemTaken();
-        G.toast = { title: ped.def.name, desc: ped.def.desc + '　(空格使用)', t: 2.6 };
-        SFX.item();
-        if (old && !ped.devilPrice) { ped.def = old; ped.swapT = 1.2; }
-        else ped.taken = true;
-      } else {
-        ped.taken = true;
-        const hadFlight = p.flight;
-        const hpBonus = applyItemToPlayer(p, ped.def);
-        clampPlayerStats(p);
-        p.itemsTaken.push(ped.def.id);
-        noteItemTaken();
-        G.toast = { title: ped.def.name, desc: ped.def.desc + (hpBonus ? '（上限折攻击 +' + hpBonus + '）' : ''), t: 2.6 };
-        SFX.item();
-        // flight pickup flourish: feathers burst out as the wings sprout
-        if (!hadFlight && p.flight) spawnFeathers(G, p.x, p.y);
-        // 3 items of one set trigger a transformation (js/items.js)
-        checkTransformations(G, p);
-      }
-      // choice pair: taking one crumbles its twin to dust
-      if (ped.choiceGroup) {
-        for (const o of G.room.pedestals) {
-          if (o !== ped && !o.taken && o.choiceGroup === ped.choiceGroup) {
-            o.taken = true;
-            spawnSplash(G, o.x, o.y - 20, '#8b8375');
-          }
-        }
-      }
-      // challenge room: grabbing the prize slams the doors and starts the waves
-      if (G.room.kind === 'challenge' && !G.room.challengeStarted) {
-        G.room.challengeStarted = true;
-        G.room.cleared = false;
-        G.room.enemiesSpawned = true;
-        G.room.challengeWaves = 1;   // one more wave after this first one
-        spawnChallengeWave(G.room);
-        G.toast = { title: '挑战开始!', desc: '击退所有来袭的敌人!', t: 2.2 };
-        G.shake = Math.max(G.shake, 6);
-        SFX.door();
-      }
-    }
+    if (!needsConfirmation(ped) && dist(ped.x, ped.y, p.x, p.y) < 26 + p.r) takePedestal(ped);
   }
-
-  // --- shop wares ---
-  // walking into a ware buys it instantly when the coin purse covers the
-  // price; otherwise a short "not enough" toast (throttled per ware)
-  if (G.room.shopItems) {
-    for (const w of G.room.shopItems) {
-      w.anim += dt;
-      w.denyT = Math.max(0, w.denyT - dt);
-      w.near = false;
-      if (w.taken) continue;
-      const d = dist(w.x, w.y, p.x, p.y);
-      w.near = d < 90;
-      if (d >= 26 + p.r) continue;
-      if (p.coins < w.price) {
-        if (w.denyT <= 0) {
-          w.denyT = 1.2;
-          SFX.deny();
-          G.toast = { title: '金币不足', desc: '还差 ' + (w.price - p.coins) + ' 金币', t: 1.2 };
-        }
-        continue;
-      }
-      if (w.kind === 'heart') {
-        if (p.hp >= p.maxHp) continue;      // don't waste coins at full health
-        p.coins -= w.price;
-        p.hp = Math.min(p.maxHp, p.hp + 2);
-        w.taken = true;
-        SFX.coin(); SFX.heart();
-      } else if (w.kind === 'bomb') {
-        p.coins -= w.price;
-        p.bombs += 2;
-        w.taken = true;
-        SFX.coin(); SFX.thud();
-      } else if (w.kind === 'battery') {
-        // useless without a chargeable spacebar item — don't take the money
-        if (!p.active || p.active.charge >= p.active.def.cost) {
-          if (w.denyT <= 0) {
-            w.denyT = 1.2;
-            SFX.deny();
-            G.toast = { title: '暂时用不上', desc: p.active ? '主动道具已充满' : '还没有主动道具', t: 1.2 };
-          }
-          continue;
-        }
-        p.coins -= w.price;
-        addActiveCharge(p, 1);
-        w.taken = true;
-        SFX.coin();
-      } else if (w.kind === 'active') {
-        p.coins -= w.price;
-        w.taken = true;
-        equipActive(p, w.def);   // shop swaps discard the old item
-        noteItemTaken();
-        G.toast = { title: w.def.name, desc: w.def.desc + '　(空格使用)', t: 2.6 };
-        SFX.coin(); SFX.item();
-      } else {
-        p.coins -= w.price;
-        w.taken = true;
-        const hadFlight = p.flight;
-        const hpBonus = applyItemToPlayer(p, w.def);
-        clampPlayerStats(p);
-        p.itemsTaken.push(w.def.id);
-        noteItemTaken();
-        G.toast = { title: w.def.name, desc: w.def.desc + (hpBonus ? '（上限折攻击 +' + hpBonus + '）' : ''), t: 2.6 };
-        SFX.coin(); SFX.item();
-        if (!hadFlight && p.flight) spawnFeathers(G, p.x, p.y);
-        checkTransformations(G, p);
-      }
-    }
+  for (const w of G.room.shopItems || []) {
+    w.anim += dt;
+    w.denyT = Math.max(0, w.denyT - dt);
+    w.near = !w.taken && dist(w.x, w.y, p.x, p.y) < 132;
   }
 
   // --- sacrifice room: bleed on the spike bed, the altar pays out ---
@@ -265,11 +152,11 @@ function updatePlay(dt) {
     if (!G.room.altarDone && G.room.altarCd <= 0 && p.invuln <= 0 &&
         dist(p.x, p.y, W / 2, H / 2) < 46) {
       G.room.altarCd = 1.2;
-      hurtPlayer(G, 2, W / 2, H / 2 + 40);
-      if (G.state === 'play') {   // the altar doesn't pay corpses
-        G.room.sacrifices = (G.room.sacrifices || 0) + 1;
-        sacrificeReward(G.room, G.room.sacrifices);
-      }
+      hurtPlayer(G, 2, W / 2, H / 2 + 40, '献祭尖刺');
+      if (G.state !== 'play') return;
+      G.room.sacrifices = (G.room.sacrifices || 0) + 1;
+      sacrificeReward(G.room, G.room.sacrifices);
+      saveCheckpoint();
     }
   }
 
@@ -286,14 +173,11 @@ function updatePlay(dt) {
     }
   }
 
-  // --- trapdoors to the next floor (the spiked one arms the risky route) ---
-  if (G.room.trapdoor && dist(G.room.trapdoor.x, G.room.trapdoor.y, p.x, p.y) < 26) {
-    nextFloor(false);
-    return;
-  }
-  if (G.room.trapdoorHard && dist(G.room.trapdoorHard.x, G.room.trapdoorHard.y, p.x, p.y) < 26) {
-    nextFloor(true);
-    return;
+  // 脚下刚生成的出口，须先走出去再回来。分岔只接受明确确认。
+  if (G.room.cleared && G.room.trapdoor && !G.room.trapdoorHard) {
+    const hatch = G.room.trapdoor;
+    if (dist(hatch.x, hatch.y, p.x, p.y) >= 26) hatch.blocked = false;
+    else if (!hatch.blocked) { nextFloor(false); return; }
   }
 
   // --- door transitions (multi-room floors) ---
@@ -311,7 +195,8 @@ function updatePlay(dt) {
         // leaves without paying.
         const spiked = (G.room.kind === 'curse' || next.kind === 'curse') && !p.flight;
         enterRoom(next, opposite);
-        if (spiked) hurtPlayer(G, 1, DOOR_POS[opposite].x, DOOR_POS[opposite].y);
+        if (spiked) hurtPlayer(G, 1, DOOR_POS[opposite].x, DOOR_POS[opposite].y, '诅咒门尖刺');
+        if (next.cleared) saveCheckpoint();
         return;
       }
     }
@@ -322,4 +207,158 @@ function updatePlay(dt) {
   G.shake = Math.max(0, G.shake - dt * 40);
   // room-entry fade (set by enterRoom): a short black lift on the new room
   G.fadeT = Math.max(0, (G.fadeT || 0) - dt);
+}
+
+// 确认时重算当前位置和价格，离开目标或打开面板后不保留待执行的交易。
+function needsConfirmation(ped) {
+  return ped.choiceGroup || ped.doubleTake || ped.devilPrice || (ped.def.active && G.player.active);
+}
+
+function roomAction() {
+  if (G.state !== 'play' || G.paused) return null;
+  const room = G.room, p = G.player;
+  const near = o => dist(o.x, o.y, p.x, p.y) < 26 + p.r;
+  if (room.trapdoorHard && room.cleared) {
+    if (near(room.trapdoorHard)) return { target: room.trapdoorHard, label: '走危险之路', hard: true };
+    if (near(room.trapdoor)) return { target: room.trapdoor, label: '走安稳之路', hard: false };
+  }
+  for (const ped of room.pedestals) {
+    if (!ped.def || ped.taken || ped.swapT > 0 || !near(ped) || !needsConfirmation(ped)) continue;
+    const verb = ped.devilPrice ? '交易' : (ped.def.active && p.active ? '替换为' : '拿取');
+    return { target: ped, label: verb + ' ' + ped.def.name };
+  }
+  for (const w of room.shopItems || []) {
+    if (!w.taken && near(w)) return { target: w, shop: true, label: '购买 ' + (w.def || w).name };
+  }
+  return null;
+}
+
+function confirmRoomAction() {
+  const action = roomAction();
+  if (!action) return;
+  if (action.hard != null) nextFloor(action.hard);
+  else if (action.shop) buyWare(action.target);
+  else takePedestal(action.target);
+}
+
+function takePedestal(ped) {
+  const p = G.player;
+  // devil deal: pay in hearts before anything is granted
+  if (ped.devilPrice) {
+    if (!devilDealAfford(p, ped.devilPrice)) {
+      if (ped.denyT <= 0) {
+        ped.denyT = 1.2;
+        SFX.deny();
+        G.toast = { title: '生命不足', desc: '恶魔对你的躯壳不感兴趣', t: 1.4 };
+      }
+      return;
+    }
+    devilDealPay(p, ped.devilPrice);
+    clampPlayerStats(p);
+    spawnBlood(G, p.x, p.y, 10);
+    SFX.hurt();
+  }
+  if (ped.def.active) {
+    // spacebar item: swap with whatever is currently held
+    const charge = p.active && p.active.charge;
+    const old = equipActive(p, ped.def);
+    if (ped.savedCharge != null) p.active.charge = ped.savedCharge;
+    else noteItemTaken();
+    G.toast = { title: ped.def.name, desc: ped.def.desc + (IS_TOUCH ? '　点道具使用' : '　空格使用'), t: 2.6 };
+    SFX.item();
+    if (old && !ped.devilPrice) { ped.def = old; ped.savedCharge = charge; ped.swapT = 1.2; }
+    else ped.taken = true;
+  } else {
+    ped.taken = true;
+    const hadFlight = p.flight;
+    const hpBonus = applyItemToPlayer(p, ped.def);
+    clampPlayerStats(p);
+    p.itemsTaken.push(ped.def.id);
+    noteItemTaken();
+    G.toast = { title: ped.def.name, desc: ped.def.desc + (hpBonus ? '（上限折攻击 +' + hpBonus + '）' : ''), t: 2.6 };
+    SFX.item();
+    // flight pickup flourish: feathers burst out as the wings sprout
+    if (!hadFlight && p.flight) spawnFeathers(G, p.x, p.y);
+    // 3 items of one set trigger a transformation (js/items.js)
+    checkTransformations(G, p);
+  }
+  // choice pair: taking one crumbles its twin to dust
+  if (ped.choiceGroup) {
+    for (const o of G.room.pedestals) {
+      if (o !== ped && !o.taken && o.choiceGroup === ped.choiceGroup) {
+        o.taken = true;
+        spawnSplash(G, o.x, o.y - 20, '#8b8375');
+      }
+    }
+  }
+  // challenge room: grabbing the prize slams the doors and starts the waves
+  if (G.room.kind === 'challenge' && !G.room.challengeStarted) {
+    G.room.challengeStarted = true;
+    G.room.cleared = false;
+    G.room.enemiesSpawned = true;
+    G.room.challengeWaves = 1;   // one more wave after this first one
+    spawnChallengeWave(G.room);
+    G.toast = { title: '挑战开始!', desc: '击退所有来袭的敌人!', t: 2.2 };
+    G.shake = Math.max(G.shake, 6);
+    SFX.door();
+  }
+  saveCheckpoint();
+}
+
+function buyWare(w) {
+  const p = G.player;
+  if (p.coins < w.price) {
+    if (w.denyT <= 0) {
+      w.denyT = 1.2;
+      SFX.deny();
+      G.toast = { title: '金币不足', desc: '还差 ' + (w.price - p.coins) + ' 金币', t: 1.2 };
+    }
+    return;
+  }
+  if (w.kind === 'heart') {
+    if (p.hp >= p.maxHp) return;      // don't waste coins at full health
+    p.coins -= w.price;
+    p.hp = Math.min(p.maxHp, p.hp + 2);
+    w.taken = true;
+    SFX.coin(); SFX.heart();
+  } else if (w.kind === 'bomb') {
+    p.coins -= w.price;
+    p.bombs += 2;
+    w.taken = true;
+    SFX.coin(); SFX.thud();
+  } else if (w.kind === 'battery') {
+    // useless without a chargeable spacebar item — don't take the money
+    if (!p.active || p.active.charge >= p.active.def.cost) {
+      if (w.denyT <= 0) {
+        w.denyT = 1.2;
+        SFX.deny();
+        G.toast = { title: '暂时用不上', desc: p.active ? '主动道具已充满' : '还没有主动道具', t: 1.2 };
+      }
+      return;
+    }
+    p.coins -= w.price;
+    addActiveCharge(p, 1);
+    w.taken = true;
+    SFX.coin();
+  } else if (w.kind === 'active') {
+    p.coins -= w.price;
+    w.taken = true;
+    equipActive(p, w.def);   // shop swaps discard the old item
+    noteItemTaken();
+    G.toast = { title: w.def.name, desc: w.def.desc + (IS_TOUCH ? '　点道具使用' : '　空格使用'), t: 2.6 };
+    SFX.coin(); SFX.item();
+  } else {
+    p.coins -= w.price;
+    w.taken = true;
+    const hadFlight = p.flight;
+    const hpBonus = applyItemToPlayer(p, w.def);
+    clampPlayerStats(p);
+    p.itemsTaken.push(w.def.id);
+    noteItemTaken();
+    G.toast = { title: w.def.name, desc: w.def.desc + (hpBonus ? '（上限折攻击 +' + hpBonus + '）' : ''), t: 2.6 };
+    SFX.coin(); SFX.item();
+    if (!hadFlight && p.flight) spawnFeathers(G, p.x, p.y);
+    checkTransformations(G, p);
+  }
+  if (w.taken) saveCheckpoint(true);
 }

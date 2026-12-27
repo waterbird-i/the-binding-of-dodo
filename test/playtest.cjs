@@ -23,6 +23,8 @@ const SUITES = [
   require('./suites/09-dumate.cjs'),
   require('./suites/10-difficulty.cjs'),
   require('./suites/11-ui-polish.cjs'),
+  require('./suites/12-revision.cjs'),
+  require('./suites/13-checkpoints.cjs'),
 ];
 
 async function main() {

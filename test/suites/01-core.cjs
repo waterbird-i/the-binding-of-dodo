@@ -25,6 +25,9 @@ module.exports = async ({ page, context, consoleErrors }) => {
   eq('初始状态是 menu', boot.state, 'menu');
   ok('标题画面已绘制（画面不是纯黑）', await luma(page) > 4);
   await press(page, 'Enter');
+  ok('首次开局只有四句开场，可跳过', await page.evaluate(() =>
+    G.mail && G.mail.kind === 'intro' && G.mail.pages[0].length === 5));
+  await press(page, 'Enter');
   await frames(page, 3);
   let s = await state(page);
   eq('按 Enter 进入游戏', s.state, 'play');

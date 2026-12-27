@@ -1,6 +1,6 @@
 'use strict';
 // ============================================================================
-// 难度与数值曲线专项：三档难度预设、Boss 双边血量窗口、敌人速度/数量缩放、
+// 难度与数值曲线专项：三档难度预设、Boss 楼层血量基准、敌人速度/数量缩放、
 // 道具三档分层抽选。核心不变量只有一个：难度只缩放数值乘数，绝不消耗额外的
 // 随机流 —— 同种子在三档下必须生成完全相同的地牢。
 // ============================================================================
@@ -18,10 +18,10 @@ module.exports = async ({ page }) => {
     out.start = DIFF_KEY;
     setDifficulty('hard');
     out.afterSet = DIFF_KEY;
-    out.hard = { hp: diffMul('enemyHp'), count: diffMul('enemyCount'), dmg: diffMul('enemyDmg'), gap: diffMul('bossGap'), cap: diffMul('bossCap'), min: diffMul('bossMin'), bullet: diffMul('bulletSpeed') };
+    out.hard = { hp: diffMul('enemyHp'), count: diffMul('enemyCount'), dmg: diffMul('enemyDmg'), gap: diffMul('bossGap'), boss: diffMul('bossHp'), bullet: diffMul('bulletSpeed') };
     setDifficulty('easy');
     out.easy = { hp: diffMul('enemyHp'), count: diffMul('enemyCount'), speed: diffMul('enemySpeed'),
-      dmg: diffMul('enemyDmg'), cap: diffMul('bossCap'), min: diffMul('bossMin'),
+      dmg: diffMul('enemyDmg'), boss: diffMul('bossHp'),
       gap: diffMul('bossGap'), bullet: diffMul('bulletSpeed'), invuln: diffMul('invulnMul'),
       openingBoss: diffMul('openingBoss'), openingEase: diffMul('openingEase'),
       openingHeal: diffMul('openingHeal') };
@@ -39,20 +39,18 @@ module.exports = async ({ page }) => {
   ok('硬核：敌人更厚更多更疼、出招更密、弹速更快',
     presets.hard.hp > 1 && presets.hard.count > 1 && presets.hard.dmg > 1 &&
     presets.hard.gap < 1 && presets.hard.bullet > 1);
-  ok('硬核：Boss 窗口整体上移（上限 ×1.15 / 下限 ×1.30）',
-    presets.hard.cap > 1 && presets.hard.min > presets.hard.cap);
+  ok('硬核首领楼层基准上升两成', presets.hard.boss === 1.2);
   ok('轻松：敌人更脆更少更慢、伤害减半、出招间隔放大、弹速更慢',
     presets.easy.hp === 0.6 && presets.easy.count === 0.7 && presets.easy.speed === 0.85 &&
     presets.easy.dmg === 0.6 && presets.easy.gap === 1.5 && presets.easy.bullet === 0.82,
     JSON.stringify(presets.easy));
-  ok('轻松：Boss 血量与双边窗口一起下调（血量 ×0.85 / 窗口 ×0.8）',
-    presets.easy.cap === 0.8 && presets.easy.min === 0.8);
+  ok('轻松首领楼层基准为标准的 85%', presets.easy.boss === 0.85);
   ok('轻松：受击无敌帧放宽到 1.2 倍、开局三个旋钮到位',
-    presets.easy.invuln === 1.2 && presets.easy.openingBoss === 0.65 &&
+    presets.easy.invuln === 1.2 && presets.easy.openingBoss === 0.75 &&
     presets.easy.openingEase === 0.7 && presets.easy.openingHeal === 3);
   ok('标准档所有旋钮都是 1（原始手感）', presets.neutral);
   ok('非法档位名回退标准（不会把游戏调成 0）', presets.badKeyFallsBack);
-  ok('开局旋钮只在轻松档定义（标准档查到 undefined → 1，一个数没动）',
+  ok('标准档开局无加成，硬核档没有小怪宽容',
     !presets.normalKeys.includes('invulnMul') && !presets.normalKeys.includes('openingBoss') &&
     !presets.normalKeys.includes('openingEase') && !presets.normalKeys.includes('openingHeal') &&
     !presets.hardKeys.includes('openingEase'),
@@ -239,7 +237,7 @@ module.exports = async ({ page }) => {
   near('第 3 层起回到 6%（容错只在开局）', healRate.easy3, 0.06, 0.03);
   near('标准档全程仍是 6%', healRate.normal1, 0.06, 0.03);
   near('硬核档全程仍是 6%', healRate.hard1, 0.06, 0.03);
-  // ------------------------------------------------------- Boss 血量双边窗口
+  // ------------------------------------------------------- Boss 楼层血量基准
   const bossWin = await page.evaluate(() => {
     const secs = (k) => {
       setDifficulty(k);
@@ -252,7 +250,7 @@ module.exports = async ({ page }) => {
       return b.maxHpRef / dps;
     };
     const out = { easy: secs('easy'), normal: secs('normal'), hard: secs('hard') };
-    // a weak build must still be capped, never inflated up to the table hp
+    // 检查裸装减负边界
     setDifficulty('normal');
     const saved = { player: G.player, num: G.floorNum, hard: G.floor.hard };
     G.floorNum = 6; G.floor.hard = false;
@@ -260,19 +258,17 @@ module.exports = async ({ page }) => {
     const weakDps = estimatePlayerDPS(weak);
     const bw = makeBoss(bossDefForFloor(6), W / 2, H / 2);
     out.weakSecs = bw.maxHpRef / weakDps;
-    out.weakCapped = bw.maxHpRef <= BOSS_DEFS[5].hp;
+    out.weakCapped = bw.maxHpRef < BOSS_DEFS[5].hp && bw.maxHpRef >= Math.round(BOSS_DEFS[5].hp * 0.8);
     G.player = saved.player; G.floorNum = saved.num; G.floor.hard = saved.hard;
     startRun();
     return out;
   });
-  near('输出足够高的 build 被抬到 8s 下限', bossWin.normal, 8, 0.3);
-  near('硬核下限 = 8s × 1.30', bossWin.hard, 8 * 1.3, 0.4);
-  near('轻松下限 = 8s × 0.80', bossWin.easy, 8 * 0.8, 0.4);
-  ok('裸装 build 仍受 55s 上限压制（不按血表硬撑一分钟以上）',
-    bossWin.weakCapped && bossWin.weakSecs <= 55.5,
-    bossWin.weakSecs.toFixed(1) + 's');
+  near('标准第六层强装不额外抬血', bossWin.normal, 1080 / 600, 0.01);
+  near('硬核强装只乘难度系数', bossWin.hard, bossWin.normal * 1.20, 0.01);
+  near('轻松强装只乘难度系数', bossWin.easy, bossWin.normal * 0.85, 0.01);
+  ok('裸装只有限减负，保持八成以上血量', bossWin.weakCapped, bossWin.weakSecs.toFixed(1) + 's');
 
-  // 「只有 build 够强才能速杀」：抬升有上限，超过上限之后打得越来越快
+  // 同一楼层比较不同输出组合。
   const ladder = await page.evaluate(() => {
     const s = { p: G.player, num: G.floorNum, hard: G.floor ? G.floor.hard : false };
     G.floorNum = 6; if (G.floor) G.floor.hard = false;
@@ -283,14 +279,14 @@ module.exports = async ({ page }) => {
       const dps = estimatePlayerDPS(p);
       const b = makeBoss(bossDefForFloor(6), W / 2, H / 2);
       return { dps, hp: b.maxHpRef, secs: b.maxHpRef / dps,
-        lo: b.hpWindow.lo, tableHp: b.def.hp };
+        lo: b.hpWindow.lo, tableHp: BOSS_DEFS[5].hp };
     };
     const out = {
       naked: step(3.5, 0.42),                     // 裸装
       mid: step(9, 0.28),                         // 中配
-      near: step(15, 0.12),                       // 刚够摸到抬升上限
+      near: step(15, 0.12),                       // 高射速
       over: step(40, 0.12),                       // 血表仍支配
-      monster: step(60, 0.1, { multishot: 4 }),   // 数值堆满，抬升上限被顶到
+      monster: step(60, 0.1, { multishot: 4 }),   // 数值堆满
     };
     G.player = s.p; G.floorNum = s.num; if (G.floor) G.floor.hard = s.hard;
     startRun();
@@ -298,7 +294,7 @@ module.exports = async ({ page }) => {
   });
   const ladderSecs = [ladder.naked.secs, ladder.mid.secs, ladder.near.secs,
     ladder.over.secs, ladder.monster.secs];
-  ok('build 越强 Boss 战越短（单调不增；同在上限的弱 build 是一条平台）',
+  ok('构筑越强，首领理论战斗时长越短',
     // hp 取整会带来最多 ~0.5/dps 秒的抖动，所以给 0.25s 容差
     ladderSecs.every((v, i) => i === 0 || v <= ladderSecs[i - 1] + 0.25),
     ladderSecs.map(v => v.toFixed(1)).join(' → '));
@@ -307,12 +303,10 @@ module.exports = async ({ page }) => {
     ladderSecs.slice(0, 3).map(v => v.toFixed(1)).join(' / '));
   ok('数值堆满的 build 才能真正速杀（8 秒以内）',
     ladder.monster.secs < 8, ladder.monster.secs.toFixed(1) + 's');
-  ok('抬升上限被顶到时就停在血表 ×1.5，不会无限膨胀',
-    ladder.monster.hp === Math.round(ladder.monster.tableHp * 1.5) &&
-    ladder.over.hp === ladder.over.tableHp,
-    ladder.monster.hp + ' / ' + Math.round(ladder.monster.tableHp * 1.5));
+  ok('中配、高射速与满配都不抬高基准血量',
+    [ladder.mid, ladder.near, ladder.over, ladder.monster].every(s => s.hp === s.tableHp));
 
-  // bossHp 旋钮：只有血表本身落在窗口内时才看得出来（窗口支配时被吃掉）
+  // 强装的血量只由楼层、难度、是否走危险路线决定。
   const bossHpKnob = await page.evaluate(() => {
     const probe = (k) => {
       setDifficulty(k);
@@ -329,14 +323,12 @@ module.exports = async ({ page }) => {
     startRun();
     return out;
   });
-  ok('强 build 第 9 层：血表落在窗口内时 bossHp 旋钮生效（标准 = 血表值）',
+  ok('强 build 第 9 层：bossHp 旋钮生效（标准 = 血表值）',
     bossHpKnob.normal.hp === bossHpKnob.normal.table, JSON.stringify(bossHpKnob.normal));
   near('硬核第 9 层 Boss 血量 = 血表 × 1.20', bossHpKnob.hard.hp / bossHpKnob.normal.hp, 1.2, 0.01);
   near('轻松第 9 层 Boss 血量 = 血表 × 0.85', bossHpKnob.easy.hp / bossHpKnob.normal.hp, 0.85, 0.01);
 
-  // 第 1 层教学 Boss：标准 / 硬核仍是 300。轻松档另有一条开局血量旋钮——原来的
-  // 规矩是「三档同血」，但那意味着零道具的裸装 dodo（8.3 DPS）要在 Gluttono 面前
-  // 硬射 36 秒，这一场成了全程手感最差的仗。
+  // 第一层单独校准，不按输出变化。
   const tutorial = await page.evaluate(() => {
     const s = { num: G.floorNum, p: G.player, hard: G.floor ? G.floor.hard : false };
     G.floorNum = 1; if (G.floor) G.floor.hard = false;
@@ -350,7 +342,7 @@ module.exports = async ({ page }) => {
       out.win[k] = b.hpWindow;                    // 教学战三档都不进窗口
       out[k === 'easy' ? 'easySecs' : k + 'Secs'] = b.maxHpRef / out.dps;
     }
-    // 循环结束时 DIFF_KEY 停在 hard，所以直接取轻松档的旋钮值（0.65）与实测血量对账
+    // 循环结束时 DIFF_KEY 停在 hard，所以直接取轻松档的旋钮值（0.75）与实测血量对账
     out.openingBoss = DIFFICULTY_PRESETS.easy.openingBoss;
     out.want = Math.round(BOSS_DEFS[0].hp * DIFFICULTY_PRESETS.easy.openingBoss);
     setDifficulty('normal');
@@ -358,18 +350,18 @@ module.exports = async ({ page }) => {
     startRun();
     return out;
   });
-  ok('第 1 层教学 Boss：标准 / 硬核仍是 300 血',
-    tutorial.hp.normal === 300 && tutorial.hp.hard === 300, JSON.stringify(tutorial.hp));
-  ok('第 1 层轻松档血量 = 血表 × 开局旋钮（300 × 0.65 = 195）',
-    tutorial.hp.easy === tutorial.want && tutorial.hp.easy === 195,
+  ok('第 1 层教学 Boss：标准 200、硬核 300 血',
+    tutorial.hp.normal === 200 && tutorial.hp.hard === 300, JSON.stringify(tutorial.hp));
+  ok('第 1 层轻松档血量 = 血表 × 开局旋钮（200 × 0.75 = 150）',
+    tutorial.hp.easy === tutorial.want && tutorial.hp.easy === 150,
     tutorial.hp.easy + ' vs ' + tutorial.want);
   ok('第 1 层教学战三档都不进血量窗口（弱 build 不被抬、强 build 不被压）',
     tutorial.win.easy === null && tutorial.win.normal === null && tutorial.win.hard === null);
-  ok('轻松档把第一个 Boss 从 36 秒压到 24 秒以内（裸装 dodo 站桩输出）',
-    tutorial.normalSecs >= 35 && tutorial.easySecs <= 24,
+  ok('首层裸装站桩标准 24 秒、轻松 18 秒',
+    Math.abs(tutorial.normalSecs - 24) < 0.01 && Math.abs(tutorial.easySecs - 18) < 0.01,
     tutorial.easySecs.toFixed(1) + 's vs ' + tutorial.normalSecs.toFixed(1) + 's');
 
-  // 怒气角色的血量窗口必须按暴走上限算，不能随进房怒气浮动
+  // 怒气角色的预估输出必须按暴走上限算，不能随进房怒气浮动
   const rageCeil = await page.evaluate(() => {
     const s = { p: G.player, num: G.floorNum, hard: G.floor ? G.floor.hard : false };
     G.floorNum = 6; if (G.floor) G.floor.hard = false;
@@ -388,8 +380,8 @@ module.exports = async ({ page }) => {
     startRun();
     return out;
   });
-  near('怒气角色的血量窗口按暴走上限放大 5 倍（2.5 / 0.5）', rageCeil.rageEmpty / rageCeil.plain, 5, 0.01);
-  ok('怒气窗口不随进房怒气浮动（0 怒 = 半怒 = 满怒）',
+  near('怒气角色的预估输出按暴走上限放大 5 倍（2.5 / 0.5）', rageCeil.rageEmpty / rageCeil.plain, 5, 0.01);
+  ok('预估输出不随进房怒气浮动（0 怒 = 半怒 = 满怒）',
     Math.abs(rageCeil.rageEmpty - rageCeil.rageHalf) < 1e-6 &&
     Math.abs(rageCeil.rageHalf - rageCeil.rageFull) < 1e-6,
     [rageCeil.rageEmpty, rageCeil.rageHalf, rageCeil.rageFull].map(v => v.toFixed(1)).join(' / '));

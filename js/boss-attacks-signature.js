@@ -19,19 +19,20 @@ Object.assign(BOSS_ATTACKS, {
       const sp = e.rage ? 260 : 205;
       e.x = clamp(e.x + Math.cos(a) * sp * dt, FLOOR_X + e.r, FLOOR_X + FLOOR_W - e.r);
       e.y = clamp(e.y + Math.sin(a) * sp * dt, FLOOR_Y + e.r, FLOOR_Y + FLOOR_H - e.r);
-      e.mark = { x: e.x, y: e.y };
+      e.mark = { x: e.x, y: e.y, r: e.r + 26, locked: e.t <= 0 };
       if (e.t > 0) return false;
       e.phase = 3; e.t = 0.4;                 // mound trembles: last chance to move
       return false;
     }
     if (e.phase === 3) {
       if (e.t > 0) return false;
-      e.fade = 1; e.z = 0; e.mark = null; e.squash = 0.7;
+      e.fade = 1; e.z = 0; e.squash = 0.7;
       G.shake = Math.max(G.shake, 10);
       SFX.thud();
       const n = e.rage ? 14 : 10;
       for (let i = 0; i < n; i++) bossShot(G, e, i / n * TAU, rand(180, 260), 6, 1);
-      if (dist(p.x, p.y, e.x, e.y) < e.r + 26) hurtPlayer(G, 2, e.x, e.y);
+      if (dist(p.x, p.y, e.x, e.y) < e.mark.r) hurtPlayer(G, 2, e.x, e.y, 'Duodeno 破土');
+      e.mark = null;
       e.phase = 4; e.t = 0.4;
       return false;
     }
@@ -118,7 +119,7 @@ Object.assign(BOSS_ATTACKS, {
         e.marks.push({
           x: clamp(p.x + Math.cos(a) * radius, FLOOR_X + 30, FLOOR_X + FLOOR_W - 30),
           y: clamp(p.y + Math.sin(a) * radius, FLOOR_Y + 30, FLOOR_Y + FLOOR_H - 30),
-          r: 34,
+          r: 34 + p.r,
         });
       }
       SFX.spit();
@@ -130,7 +131,7 @@ Object.assign(BOSS_ATTACKS, {
         const n = e.rage ? 8 : 6;
         const off = rand(TAU);
         for (let i = 0; i < n; i++) bossShotFrom(G, m.x, m.y, off + i / n * TAU, 190, 5.5, 1);
-        if (dist(p.x, p.y, m.x, m.y) < m.r + p.r) hurtPlayer(G, 1, m.x, m.y);
+        if (dist(p.x, p.y, m.x, m.y) < m.r) hurtPlayer(G, 1, m.x, m.y, e.name + ' 落弹');
       }
       G.shake = Math.max(G.shake, 8);
       SFX.thud();
@@ -201,8 +202,8 @@ Object.assign(BOSS_ATTACKS, {
     e.t -= dt;
     if (e.phase === 0) { e.phase = 1; e.data.left = e.rage ? 3 : 2; e.t = 0.01; return false; }
     if (e.t > 0) return false;
-    addEnemyLaser(G, { x: FLOOR_X + 4, y: p.y, angle: 0, len: FLOOR_W - 8, w: 11, warm: 0.55, life: 0.35, spin: 0, dmg: 1 });
-    addEnemyLaser(G, { x: p.x, y: FLOOR_Y + 4, angle: Math.PI / 2, len: FLOOR_H - 8, w: 11, warm: 0.55, life: 0.35, spin: 0, dmg: 1 });
+    addEnemyLaser(G, { x: FLOOR_X + 4, y: p.y, angle: 0, len: FLOOR_W - 8, w: 11, warm: 0.55, life: 0.35, spin: 0, dmg: 1, owner: e });
+    addEnemyLaser(G, { x: p.x, y: FLOOR_Y + 4, angle: Math.PI / 2, len: FLOOR_H - 8, w: 11, warm: 0.55, life: 0.35, spin: 0, dmg: 1, owner: e });
     SFX.laser();
     e.data.left--;
     e.t = 1.05;
@@ -356,7 +357,7 @@ Object.assign(BOSS_ATTACKS, {
       const xs = [p.x];
       for (let i = 1; i < n; i++) xs.push(rand(FLOOR_X + 40, FLOOR_X + FLOOR_W - 40));
       for (const x of xs) {
-        addEnemyLaser(G, { x, y: FLOOR_Y + 4, angle: Math.PI / 2, len: FLOOR_H - 8, w: 15, warm: 0.7, life: 0.75, spin: 0, dmg: 1 });
+        addEnemyLaser(G, { x, y: FLOOR_Y + 4, angle: Math.PI / 2, len: FLOOR_H - 8, w: 15, warm: 0.7, life: 0.75, spin: 0, dmg: 1, owner: e });
       }
       SFX.laser();
       e.t = 1.75;
@@ -563,7 +564,7 @@ Object.assign(BOSS_ATTACKS, {
         e.marks.push({
           x: clamp(p.x + Math.cos(a) * radius, FLOOR_X + 36, FLOOR_X + FLOOR_W - 36),
           y: clamp(p.y + Math.sin(a) * radius, FLOOR_Y + 36, FLOOR_Y + FLOOR_H - 36),
-          r: 30,
+          r: 30 + p.r,
         });
       }
       SFX.spit();
@@ -574,7 +575,7 @@ Object.assign(BOSS_ATTACKS, {
       for (const m of e.marks) {
         const off = rand(TAU);
         for (let i = 0; i < 8; i++) bossShotFrom(G, m.x, m.y, off + i / 8 * TAU, 200, 5.5, 1);
-        if (dist(p.x, p.y, m.x, m.y) < m.r + p.r) hurtPlayer(G, 1, m.x, m.y);
+        if (dist(p.x, p.y, m.x, m.y) < m.r) hurtPlayer(G, 1, m.x, m.y, e.name + ' 落弹');
         G.enemies.push(makeEnemy('fly', m.x, m.y, G.floorNum));
       }
       SFX.boom();
@@ -628,36 +629,38 @@ Object.assign(BOSS_ATTACKS, {
         e.z = 420; e.vz = 0;
         e.phase = 3; e.t = 0.5;
         e.data.strikes = e.rage ? 4 : 3;
-        e.mark = { x: p.x, y: p.y };
+        e.mark = { x: p.x, y: p.y, r: 40 + p.r };
       }
       return false;
     }
     if (e.phase === 3) {                       // bullet strikes chase the player's shadow
-      if (e.t > 0.2) { e.mark.x = p.x; e.mark.y = p.y; }   // mark locks just before impact
+      if (e.t > 0.2) { e.mark.x = p.x; e.mark.y = p.y; }
+      else e.mark.locked = true;
       if (e.t > 0) return false;
       const m = e.mark;
       const off = rand(TAU);
       for (let i = 0; i < 10; i++) bossShotFrom(G, m.x, m.y, off + i / 10 * TAU, 210, 6, 1);
-      if (dist(p.x, p.y, m.x, m.y) < 40 + p.r) hurtPlayer(G, 1, m.x, m.y);
+      if (dist(p.x, p.y, m.x, m.y) < m.r) hurtPlayer(G, 1, m.x, m.y, 'MEGA dodo 落弹');
       G.shake = Math.max(G.shake, 8);
       SFX.thud();
       e.data.strikes--;
-      if (e.data.strikes > 0) { e.t = 0.55; e.mark = { x: p.x, y: p.y }; return false; }
+      if (e.data.strikes > 0) { e.t = 0.55; e.mark = { x: p.x, y: p.y, r: 40 + p.r }; return false; }
       e.phase = 4;                             // the boss itself crashes on the last mark
-      e.mark = { x: p.x, y: p.y };
       e.x = clamp(p.x, FLOOR_X + e.r, FLOOR_X + FLOOR_W - e.r);
       e.y = clamp(p.y, FLOOR_Y + e.r, FLOOR_Y + FLOOR_H - e.r);
+      e.mark = { x: e.x, y: e.y, r: e.r + 30, locked: true };
       e.vz = -150;
       return false;
     }
     e.vz -= 2800 * dt; e.z += e.vz * dt;
     if (e.z > 0) return false;
-    e.z = 0; e.vz = 0; e.squash = 0.9; e.mark = null;
+    e.z = 0; e.vz = 0; e.squash = 0.9;
     G.shake = Math.max(G.shake, 14);
     SFX.thud();
     const n = e.rage ? 18 : 14;
     for (let i = 0; i < n; i++) bossShot(G, e, i / n * TAU, 240, 6.5, 1);
-    if (dist(p.x, p.y, e.x, e.y) < e.r + 30) hurtPlayer(G, 2, e.x, e.y);
+    if (dist(p.x, p.y, e.x, e.y) < e.mark.r) hurtPlayer(G, 2, e.x, e.y, 'MEGA dodo 砸地');
+    e.mark = null;
     return true;
   },
 
@@ -681,7 +684,7 @@ Object.assign(BOSS_ATTACKS, {
         for (let gx = FLOOR_X + step / 2; gx < FLOOR_X + FLOOR_W; gx += step) {
           const mx = gx + rand(-14, 14), my = gy + rand(-14, 14);
           if (dist(mx, my, safe.x, safe.y) < 108) continue;   // the one safe pocket
-          e.marks.push({ x: mx, y: my, r: 56 });
+          e.marks.push({ x: mx, y: my, r: 56 + p.r });
         }
       }
       e.phase = 1;
@@ -698,7 +701,7 @@ Object.assign(BOSS_ATTACKS, {
       for (const m of e.marks) {
         const off = rand(TAU);
         for (let i = 0; i < 3; i++) bossShotFrom(G, m.x, m.y, off + i / 3 * TAU, 165, 5.5, 1);
-        if (!hit && dist(p.x, p.y, m.x, m.y) < m.r + p.r) { hit = true; hurtPlayer(G, 2, m.x, m.y); }
+        if (!hit && dist(p.x, p.y, m.x, m.y) < m.r) { hit = true; hurtPlayer(G, 2, m.x, m.y, e.name + ' 轰炸'); }
       }
       e.marks = null;
       G.shake = Math.max(G.shake, 16);
@@ -789,7 +792,7 @@ Object.assign(BOSS_ATTACKS, {
         x: clamp(p.x + rand(-60, 60), FLOOR_X + 120, FLOOR_X + FLOOR_W - 120),
         y: clamp(p.y + rand(-60, 60), FLOOR_Y + 100, FLOOR_Y + FLOOR_H - 100),
       };
-      e.mark = { x: e.data.well.x, y: e.data.well.y, r: 42 };
+      e.mark = { x: e.data.well.x, y: e.data.well.y, r: 60 + p.r };
       SFX.laser();
       return false;
     }
@@ -810,7 +813,7 @@ Object.assign(BOSS_ATTACKS, {
     const n = e.rage ? 16 : 12;                // 奇点崩塌
     const off = rand(TAU);
     for (let i = 0; i < n; i++) bossShotFrom(G, wl.x, wl.y, off + i / n * TAU, 240, 6, 1);
-    if (dist(p.x, p.y, wl.x, wl.y) < 60 + p.r) hurtPlayer(G, 2, wl.x, wl.y);
+    if (dist(p.x, p.y, wl.x, wl.y) < e.mark.r) hurtPlayer(G, 2, wl.x, wl.y, 'dumate 引力奇点');
     G.shake = Math.max(G.shake, 10);
     SFX.boom();
     e.mark = null;
@@ -828,12 +831,12 @@ Object.assign(BOSS_ATTACKS, {
       const nv = e.rage ? 4 : 3;
       for (let i = 0; i < nv; i++) {
         addEnemyLaser(G, { x: FLOOR_X + FLOOR_W * (i + 0.5) / nv, y: FLOOR_Y + 4, angle: Math.PI / 2,
-          len: FLOOR_H - 8, w: 12, warm: 0.9, life, spin: 0, dmg: 1, du: true });
+          len: FLOOR_H - 8, w: 12, warm: 0.9, life, spin: 0, dmg: 1, du: true, owner: e });
         e.data.walls.push({ l: G.lasers[G.lasers.length - 1], vx: (i % 2 ? -1 : 1) * (e.rage ? 60 : 44), vy: 0 });
       }
       for (let i = 0; i < 2; i++) {
         addEnemyLaser(G, { x: FLOOR_X + 4, y: FLOOR_Y + FLOOR_H * (i + 0.5) / 2, angle: 0,
-          len: FLOOR_W - 8, w: 12, warm: 0.9, life, spin: 0, dmg: 1, du: true });
+          len: FLOOR_W - 8, w: 12, warm: 0.9, life, spin: 0, dmg: 1, du: true, owner: e });
         e.data.walls.push({ l: G.lasers[G.lasers.length - 1], vx: 0, vy: (i % 2 ? -1 : 1) * (e.rage ? 46 : 34) });
       }
       e.t = 0.9 + life + 0.3;
@@ -922,7 +925,7 @@ Object.assign(BOSS_ATTACKS, {
     for (const m of e.marks || []) {
       const off = rand(TAU);
       for (let i = 0; i < 3; i++) bossShotFrom(G, m.x, m.y, off + i / 3 * TAU, 170, 5.5, 1);
-      if (!hit && dist(p.x, p.y, m.x, m.y) < m.r + p.r) { hit = true; hurtPlayer(G, 2, m.x, m.y); }
+      if (!hit && dist(p.x, p.y, m.x, m.y) < m.r) { hit = true; hurtPlayer(G, 2, m.x, m.y, e.name + ' 轰炸'); }
     }
     G.shake = Math.max(G.shake, 12);
     SFX.boom();
@@ -949,7 +952,7 @@ function overwriteMarks(e) {
   e.marks = [];
   for (let y = FLOOR_Y + 40; y <= FLOOR_Y + FLOOR_H - 30; y += 78) {
     if (Math.abs(y - e.data.gapY) < 68) continue;
-    e.marks.push({ x: x0 + rand(-10, 10), y: y + rand(-8, 8), r: 52 });
+    e.marks.push({ x: x0 + rand(-10, 10), y: y + rand(-8, 8), r: 52 + G.player.r });
   }
 }
 

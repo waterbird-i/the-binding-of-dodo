@@ -1,5 +1,9 @@
 'use strict';
 // ---------------- screens ----------------
+const START_BOX = { x: W / 2 - 170, y: 418, w: 340, h: 55 };
+const RESTART_BOX = { x: W / 2 - 295, y: 453, w: 277, h: 58 };
+const TITLE_BOX = { x: W / 2 + 18, y: 453, w: 277, h: 58 };
+const ENDING_BOX = { x: W / 2 - 130, y: 163, w: 260, h: 44 };
 function renderMenu() {
   G.menuAnim += 1 / 60;
   // dark backdrop
@@ -18,13 +22,15 @@ function renderMenu() {
   ctx.fillStyle = '#e8dcc0';
   ctx.strokeStyle = '#000';
   ctx.font = 'bold 30px ' + UI_SERIF;
-  ctx.fillText('The Binding of', W / 2, 140);
-  ctx.font = 'bold 92px ' + UI_SERIF;
+  ctx.fillText('The Binding of', W / 2, 58);
+  ctx.font = 'bold 72px ' + UI_SERIF;
   ctx.lineWidth = 10;
-  ctx.strokeText('dodo', W / 2, 232);
+  ctx.strokeText('dodo', W / 2, 146);
   ctx.fillStyle = '#c9231a';
-  ctx.fillText('dodo', W / 2, 232);
+  ctx.fillText('dodo', W / 2, 146);
   ctx.restore();
+
+  drawMailButton(POST_BOX, IS_TOUCH ? '旧邮局' : 'O · 旧邮局', 'post');
 
   // difficulty chip, top-right: ↑↓ on desktop, a tap on touch (see menuDiffHit)
   const dr = MENU_DIFF_RECT;
@@ -41,10 +47,10 @@ function renderMenu() {
   ctx.textAlign = 'center';
   ctx.fillStyle = DIFF_KEY === 'hard' ? '#e8452f' : (DIFF_KEY === 'easy' ? '#7fd8a8' : '#f4d03f');
   ctx.font = 'bold 17px ' + UI_SANS;
-  ctx.fillText('难度 · ' + diffDef().label, dr.x + dr.w / 2, dr.y + 19);
+  ctx.fillText('难度 · ' + diffDef().label, dr.x + dr.w / 2, dr.y + 23);
   ctx.font = '12px ' + UI_SANS;
   ctx.fillStyle = 'rgba(200,186,158,0.62)';
-  ctx.fillText((IS_TOUCH ? '点击切换' : '↑↓ 切换') + '　' + diffDef().desc, dr.x + dr.w / 2, dr.y + 34);
+  ctx.fillText((IS_TOUCH ? '点击切换' : '↑↓ 切换') + '　' + diffDef().desc, dr.x + dr.w / 2, dr.y + 45, dr.w - 14);
   ctx.restore();
 
   // character ring, Isaac style: the picked dodo stands front and center,
@@ -86,43 +92,41 @@ function renderMenu() {
     ctx.restore();
   }
 
-  // the selected character's card sits under the ring; unlock conditions
-  // moved into the codex (P) so the menu only whispers that one exists
   const sel = CHAR_DEFS[G.charIdx];
-  const selLocked = charLocked(sel);
+  const locked = charLocked(sel);
+  const pen = HANDWRITING[G.charIdx];
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = 'bold 19px ' + UI_SERIF;
-  ctx.fillStyle = selLocked ? 'rgba(200,186,158,0.8)' : '#f4d03f';
-  ctx.fillText(selLocked ? '???' : sel.name, W / 2, 418);
-  ctx.font = '14px ' + UI_SANS;
-  if (selLocked) {
-    ctx.fillStyle = G.menuDeny > 0 ? '#e8452f' : 'rgba(200,186,158,0.6)';
-    ctx.fillText('未解锁　·　按 I 查看解锁条件', W / 2, 440);
-  } else {
-    ctx.fillStyle = 'rgba(200,186,158,0.7)';
-    ctx.fillText(sel.desc, W / 2, 440);
+  ctx.font = 'bold 18px ' + UI_SERIF;
+  ctx.fillStyle = locked ? '#bcaa91' : '#f4d03f';
+  ctx.fillText(sel.name + '　·　' + sel.desc, W / 2, 359, 740);
+  ctx.font = pen[2] + '18px ' + UI_SERIF; ctx.fillStyle = pen[1];
+  ctx.fillText('“' + pen[0] + '”', W / 2, 391, 690);
+  const how = locked && UNLOCK_DEFS.find(u => u.id === sel.unlock).how;
+  const b = startButton();
+  if (G.continueInfo) {
+    const s = G.continueInfo;
+    drawMailButton(CONTINUE_BOX, (IS_TOUCH ? '' : 'C · ') + '继续投递　' + CHAR_BY_ID[s.charId].name
+      + ' · 第 ' + s.floor + ' 层', 'continue', true);
   }
-  ctx.restore();
-
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 22px ' + UI_SERIF;
-  ctx.fillStyle = Math.sin(G.menuAnim * 5) > -0.2 ? '#efe6d2' : 'rgba(239,230,210,0.25)';
-  ctx.fillText('← → 选择角色　·　按 Enter 或 点击屏幕 开始', W / 2, 466);
+  const startLabel = locked ? '未解锁 · ' + how : (IS_TOUCH ? '开始投递' : 'Enter · 开始投递');
+  drawMailButton(b, locked && G.continueInfo ? ['未解锁', how] : startLabel, 'start', !locked && !G.continueInfo);
+  if (G.menuDeny > 0 && locked) {
+    ctx.strokeStyle = '#e8452f'; ctx.lineWidth = 3;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+  }
   ctx.font = '15px ' + UI_SANS;
-  ctx.fillStyle = 'rgba(220,205,180,0.65)';
-  ctx.fillText(IS_TOUCH
-    ? '左摇杆 移动　四向键 发射眼泪　炸弹 / 道具 悬浮按钮　左上角 暂停 / 图鉴　点小地图看全图'
-    : 'WASD 移动　方向键 发射眼泪　E 放炸弹　空格 主动道具　Tab 地图', W / 2, 492);
-  ctx.fillText('清空房间开门前进 · 打倒每层 Boss · 炸开秘密房 · 碰撞获取道具变强'
-    + (G.pendingSeedStr ? '　·　种子 ' + G.pendingSeedStr : '　·　S 输入种子'), W / 2, 514);
-  // goals live in the codex now; the menu only counts them
-  // goals live in the codex now; the menu only counts them — and the line is a
-  // click target, so it answers the pointer like one
+  ctx.fillStyle = '#cfbfa6';
+  if (G.saveWarning) ctx.fillText(G.saveWarning, W / 2, 505, 850);
+  else if (G.continueInfo) ctx.fillText(G.continueInfo.tainted
+    ? '种子或开发者局 · 继续投递不解锁、不上榜' : '继续投递保留解锁资格，续局不上榜', W / 2, 505, 850);
+  else ctx.fillText(IS_TOUCH
+    ? '点角色切换　左摇杆移动　右侧四向射击　点小地图查看全图'
+    : '← → 选人　WASD 移动　方向键射击　E 炸弹　空格 道具　Tab 全图'
+      + (G.pendingSeedStr ? '　种子 ' + G.pendingSeedStr : '　S 种子'), W / 2, 505, 900);
   const doneN = UNLOCK_DEFS.filter(u => metaHas(u.id)).length;
-  ctx.font = '13px ' + UI_SANS;
-  ctx.fillStyle = G.hover.kind === 'codex' ? 'rgba(232,220,192,0.95)' : 'rgba(180,166,140,0.55)';
+  ctx.font = '16px ' + UI_SANS;
+  ctx.fillStyle = G.hover.kind === 'codex' ? '#fff2c6' : '#c4ac86';
   ctx.fillText((IS_TOUCH ? '点这里打开解锁图鉴' : '按 I 或点这里打开解锁图鉴') + '　·　已解锁 ' + doneN + ' / ' + UNLOCK_DEFS.length, W / 2, 540);
   ctx.restore();
 
@@ -149,8 +153,7 @@ function endAnimK() {
 // End-of-run screens: a page torn from a kid's sketchbook — wobbly crayon
 // borders, every glyph hand-jittered (seeds are fixed so nothing shimmers).
 function renderStatsPaper(dead) {
-  // 讨伐 dumate 成功的一局也走这里：账按通关记，纸却是死亡样式——
-  // 它认下了你的胜利，但没放你走（见 game-flow.js 的斩杀演出）
+  // 最后一击保留在演出里，结算纸明确区分隐藏胜利和普通死亡。
   const executed = !dead && G.dumateWin;
   // The sheet used to be there the instant the run ended. Now it falls in: the
   // scrim fades, the paper drops 26px and unwinds its tilt. Same crayon page,
@@ -161,8 +164,7 @@ function renderStatsPaper(dead) {
   ctx.fillStyle = 'rgba(0,0,0,' + (0.74 * ease).toFixed(3) + ')';
   ctx.fillRect(0, 0, W, H);
   ctx.translate(W / 2, H / 2 + (1 - ease) * 26);
-  ctx.rotate((dead ? -0.035 : 0.025) * ease);
-  const pw = 440, ph = 430;
+  const pw = 748, ph = 530;
   // paper with a slightly torn edge
   const rng = mulberry32(dead ? 4210 : 9182);
   ctx.fillStyle = '#efe7d2';
@@ -189,14 +191,13 @@ function renderStatsPaper(dead) {
   drawCrayonLine(ctx, bx, by, -bx, by, brng, borderCol, 3);
   drawCrayonLine(ctx, -bx, by, -bx, -by, brng, borderCol, 3);
 
-  // title（讨伐 dumate 归来的那张纸也写着「你死了」，只是墨色是它的蓝）
-  const title = (dead || executed) ? '你死了' : '通关啦!';
-  drawCrayonText(ctx, title, 0, -ph / 2 + 72, 52,
-    dead ? '#b8432e' : (executed ? '#5f6ee9' : '#c77f21'), dead ? 314 : 217, { spacing: 10 });
+  const title = dead ? '退回重寄' : executed ? '此处仍有人收信' : '已送达';
+  drawCrayonText(ctx, title, 0, -194, 37,
+    dead ? '#a53823' : (executed ? '#4755a9' : '#9d621c'), dead ? 314 : 217, { spacing: 6 });
 
   // dodo face doodle (dead: X eyes / win: happy)
   ctx.save();
-  ctx.translate(0, -62);
+  ctx.translate(-274, -186);
   ctx.rotate(0.04);
   ctx.lineCap = 'round';
   ctx.fillStyle = '#f8f4e8';
@@ -231,7 +232,7 @@ function renderStatsPaper(dead) {
     ctx.beginPath(); ctx.arc(0, 6, 10, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
     // crayon sun in the paper corner
     ctx.save();
-    ctx.translate(pw / 2 - 64, -ph / 2 + 66);
+    ctx.translate(548, -20);
     ctx.strokeStyle = '#d8a02a';
     ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(0, 0, 12, 0, TAU); ctx.stroke();
@@ -246,38 +247,50 @@ function renderStatsPaper(dead) {
   }
   ctx.restore();
 
-  // 本局难度：一行小字压在涂鸦下面（纸条上那段空白刚好够，不挤统计）
-  drawCrayonText(ctx, '难度 · ' + diffDef().label, 0, -4, 16, '#6b6152', 512, { spacing: 1 });
-  // stats in wobbly handwriting
-  drawCrayonText(ctx, '打倒了 ' + G.stats.kills + ' 只怪物', 0, 26, 23, '#4a4136', 511, { spacing: 2 });
-  drawCrayonText(ctx, '捡到了 ' + G.stats.items + ' 个宝贝', 0, 62, 23, '#4a4136', 622, { spacing: 2 });
-  drawCrayonText(ctx, '走了 ' + fmtTime(G.stats.time) + ' 那么久', 0, 98, 23, '#4a4136', 733, { spacing: 2 });
-  if (G.newUnlocks.length) {
-    drawCrayonText(ctx, '新解锁　' + G.newUnlocks.map(u => u.label).join('、'), 0, 124, 15,
-      '#b8860b', 424, { spacing: 1 });
-  }
-
-  if (executed) {
-    drawCrayonText(ctx, '你赢下了那一战，却没能走出地牢', 0, G.newUnlocks.length ? 170 : 158, 16,
-      '#5f6ee9', 777, { spacing: 1 });
-  }
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 17px ' + UI_SERIF;
+  ctx.fillStyle = '#563c2c';
+  const line = dead ? '“这封信淋湿了。晾一晾，还能寄。”'
+    : executed ? '隐藏胜利 · 纸片顺着水流，飘进了蓝鲸城的每一只信箱。'
+    : '普通胜利 · dodo 写下“我到了”，把自己折进信封。';
+  ctx.fillText(line, 0, -146, 640);
   if (dead) {
-    // the small sad line, in teary blue-gray pencil
-    drawCrayonText(ctx, '眼泪流干了，也还是没能走出去', 0, G.newUnlocks.length ? 150 : 138, 16, '#7b8794', 999, { spacing: 1 });
-  } else if (LB.submitState) {
-    const msg = {
-      saving: '成绩上传中…',
-      best: '新纪录! 已登上排行榜，暂停可查看',
-      kept: '没打破你的最佳成绩，榜单保持不变',
-      failed: '成绩上传失败了，下次通关再试吧',
-    }[LB.submitState];
-    drawCrayonText(ctx, msg, 0, G.newUnlocks.length ? 150 : 138, 16, '#5f7a4a', 999, { spacing: 1 });
+    ctx.fillStyle = '#9a3a29';
+    ctx.fillText('致命来源　' + (G.deathSource || '生命耗尽'), 0, -98, 630);
   }
-
-  const blink = Math.sin(performance.now() / 300) > -0.3;
-  drawCrayonText(ctx, '按 Enter 或 点一下 再来一次', 0, ph / 2 - 44, 19,
-    dead ? '#8a3a2a' : '#7a6222', 846, { spacing: 1, alpha: blink ? 1 : 0.3 });
+  ctx.fillStyle = '#44372c'; ctx.font = 'bold 17px ' + UI_SANS;
+  const p = G.player;
+  ctx.fillText(CHAR_BY_ID[p.charId].name + '　·　第 ' + G.floorNum
+    + ' 层　·　' + fmtTime(G.stats.time), -87, -49, 386);
+  drawCrayonText(ctx, '难度 · ' + diffDef().label, 178, -56, 16, '#6b5140', 512, { spacing: 1 });
+  ctx.font = '16px ' + UI_SANS;
+  ctx.fillText('击杀 ' + G.stats.kills + '　　拾取 ' + G.stats.items + ' 件　　主动道具 '
+    + (p.active ? p.active.def.name : '无'), 0, -15, 640);
+  const ids = p.itemsTaken.concat(p.active ? [p.active.def.id] : []);
+  const cols = Math.max(18, Math.ceil(ids.length / 2));
+  const gap = Math.min(34, 638 / cols);
+  ids.forEach((id, i) => {
+    const row = Math.floor(i / cols);
+    const count = Math.min(cols, ids.length - row * cols);
+    ctx.save();
+    ctx.translate((i % cols - (count - 1) / 2) * gap, (ids.length > cols ? 18 : 32) + row * 30);
+    ctx.scale(gap / 50, gap / 50);
+    drawItemIcon(ctx, 0, 0, ITEM_BY_ID[id] || ACTIVE_BY_ID[id]);
+    ctx.restore();
+  });
+  if (!ids.length) ctx.fillText('邮包里还没有道具', 0, 35);
+  ctx.font = 'bold 16px ' + UI_SERIF; ctx.fillStyle = '#81581f';
+  const names = G.newUnlocks.map(u => u.label);
+  ctx.fillText('新解锁　' + (names.slice(0, 5).join('、') || '无'), 0, 91, 640);
+  if (names.length > 5) ctx.fillText(names.slice(5).join('、'), 0, 115, 640);
+  const result = { saving: '成绩上传中…', best: '新纪录，已登上排行榜', kept: '未打破最佳成绩', failed: '成绩上传失败' };
+  ctx.font = '15px ' + UI_SANS; ctx.fillStyle = '#635343';
+  const status = G.devTainted ? '种子或开发者局 · 不解锁、不上榜' : G.resumed ? '续局 · 不上榜' : result[LB.submitState];
+  ctx.fillText(status || ('种子　' + G.seedStr), 0, 141, 640);
   ctx.restore();
+  if (!dead) drawMailButton(ENDING_BOX, IS_TOUCH ? '读完这封信' : 'L · 读完这封信', 'ending');
+  drawMailButton(RESTART_BOX, IS_TOUCH ? '同角色重开' : 'Enter · 同角色重开', 'restart', true);
+  drawMailButton(TITLE_BOX, IS_TOUCH ? '回到标题' : 'Esc · 回到标题', 'title');
 }
 
 function renderDeath() { renderStatsPaper(true); }
@@ -390,6 +403,14 @@ function renderPause() {
   ctx.fillStyle = '#e8dcc0';
   ctx.fillText('暂 停', W / 2, 132);
 
+  drawMailButton(REREAD_BOX, IS_TOUCH ? '重读来信' : 'L · 重读来信', 'reread');
+  if (G.slotRaw && !G.saveWarning) {
+    drawMailButton(PAUSE_TITLE_BOX, (IS_TOUCH ? '' : 'M · ') + '回到标题', 'title');
+  }
+  ctx.font = '15px ' + UI_SANS; ctx.fillStyle = '#dbc9aa';
+  ctx.fillText(G.saveWarning || (G.room.cleared && !G.checkpointPending
+    ? '已保存至当前房间 · 续局不上榜' : '续局从上个安全点重打本房 · 不上榜'), W / 2, 49, 760);
+
   // attribute sheet (left); leaderboard (right) only when the platform SDK is present.
   // Each attribute carries a bar whose middle tick is *this character's* starting
   // value, because a bare "3.5 攻击力" never answered the only question a player
@@ -398,7 +419,7 @@ function renderPause() {
   const base = makePlayer(p.charId);
   const rows = [
     ['生命', G.floorCurse === 'unknown' ? '???'
-      : Math.ceil(p.hp / 2) + ' / ' + Math.ceil(p.maxHp / 2) + ' 心'
+      : p.hp / 2 + ' / ' + p.maxHp / 2 + ' 心'
       + (p.soulHp > 0 ? '　+ ' + (p.soulHp / 2) + ' 魂心' : ''), null, null],
     ['攻击力', p.damage.toFixed(1), p.damage, base.damage],
     ['射速', (1 / p.fireDelay).toFixed(2) + ' 发/秒', 1 / p.fireDelay, 1 / base.fireDelay],
@@ -430,17 +451,16 @@ function renderPause() {
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(232,220,192,0.55)';
   const curseTag = G.floorCurse ? '　·　' + FLOOR_CURSES[G.floorCurse].name : '';
-  ctx.fillText(FLOOR_NAMES[G.floorNum - 1] + '　第 ' + G.floorNum + ' / ' + FLOOR_COUNT + ' 层' + curseTag, px, py - 12);
-  // 本局难度另起一行：楼层名和诅咒名都可能很长，2026-09 实测最长组合挤在同一行会到
-  // 386px，超过面板 380px 的内宽。拆开之后两行各自都有 300px+ 余量。
+  ctx.fillText(FLOOR_NAMES[G.floorNum - 1] + '　第 ' + G.floorNum + ' / ' + FLOOR_COUNT + ' 层' + curseTag, px, py - 8, 380);
+  // 难度与楼层分行，给窄屏的放大字体留出行距。
   ctx.font = '13px ' + UI_SANS;
   ctx.fillStyle = 'rgba(200,186,158,0.6)';
-  ctx.fillText('难度 ' + diffDef().label, px, py + 2);
+  ctx.fillText('难度 ' + diffDef().label, px, py + 14);
   // 恢复字体：下面的属性行沿用当前 canvas 字体，不还原会把整张表缩成 13px
   ctx.font = 'bold 15px ' + UI_SANS;
   if (showBoard) ctx.fillText('最速通关榜', rx + 26, py - 12);
   rows.forEach(([k, v, cur, baseV], i) => {
-    const y = py + 18 + i * rowH;
+    const y = py + 40 + i * rowH;
     ctx.fillStyle = 'rgba(216,204,176,0.8)';
     ctx.fillText(k, px, y);
     // relative bar: half length = exactly the character's baseline
@@ -475,7 +495,7 @@ function renderPause() {
   ctx.font = '14px ' + UI_SANS;
   ctx.fillStyle = 'rgba(200,186,158,0.75)';
   ctx.fillText('道具 ' + G.stats.items + ' 件　击杀 ' + G.stats.kills + '　金币 ' + p.coins +
-    '　时间 ' + fmtTime(G.stats.time) + '　种子 ' + G.seedStr, lx + lw / 2, py + 36 + rows.length * rowH);
+    '　时间 ' + fmtTime(G.stats.time) + '　种子 ' + G.seedStr, lx + lw / 2, py + 47 + rows.length * rowH, lw - 26);
 
   if (showBoard) renderLeaderboardPanel(rx, py, rw);
 
@@ -534,8 +554,8 @@ function renderPause() {
 // 击杀 MEGA dodo 且全部角色都通关过之后弹出（js/game-flow.js openDumateOffer）。
 // 键盘 ←→/AD 换选项、Enter/空格确认；鼠标与触屏直接点选项框。
 const DUMATE_OFFER_BTNS = [
-  { x: W / 2 - 330, y: 392, w: 310, h: 104, label: '迎战 dumate', sub: '这座地牢轮不到它做主　战败即一无所有' },
-  { x: W / 2 + 20, y: 392, w: 310, h: 104, label: '见好就收', sub: '立即通关　成绩计入排行榜' },
+  { x: W / 2 - 330, y: 392, w: 310, h: 104, label: '留下旧地址', sub: '挑战 dumate · 战败按死亡结算' },
+  { x: W / 2 + 20, y: 392, w: 310, h: 104, label: '把信寄出', sub: '立即结算普通胜利' },
 ];
 function dumateOfferHit(cx, cy) {
   for (let i = 0; i < DUMATE_OFFER_BTNS.length; i++) {
@@ -571,8 +591,9 @@ function renderDumateOffer() {
   ctx.fillText('dumate', W / 2, 306);
   ctx.font = '16px ' + UI_SANS;
   ctx.fillStyle = 'rgba(216,214,236,0.9)';
-  ctx.fillText('每一位 dodo 都走出过地牢，这一次，出口前浮着一道蓝色的影子', W / 2, 338);
-  ctx.fillText('它客气地告知：这座地牢连同里面的一切，如今都归它了，包括你', W / 2, 361);
+  ctx.fillText('蓝鲸城第一次开口了。它叫 dumate。它正按约定划去旧镇的名字。', W / 2, 66, 840);
+  ctx.fillText('“你的眼泪，不过是一次又一次否认现实。”', W / 2, 338);
+  ctx.fillText('dodo　“我知道家搬走了。我想把回信的地址留下。”', W / 2, 368, 760);
   const ready = performance.now() - off.openedAt > 900;
   DUMATE_OFFER_BTNS.forEach((b, i) => {
     // the choice responds to the pointer the same way the keyboard selection does
@@ -586,8 +607,7 @@ function renderDumateOffer() {
     ctx.fillText(b.label, b.x + b.w / 2, b.y + 44);
     ctx.font = '13px ' + UI_SANS;
     ctx.fillStyle = sel ? 'rgba(216,214,236,0.9)' : 'rgba(160,156,178,0.7)';
-    const sub = (i === 1 && !LB.sdkPresent) ? '立即通关' : b.sub;
-    ctx.fillText(sub, b.x + b.w / 2, b.y + 72);
+    ctx.fillText(b.sub, b.x + b.w / 2, b.y + 72, b.w - 16);
   });
   ctx.font = 'bold 16px ' + UI_SERIF;
   ctx.fillStyle = ready && Math.sin(t * 5) > -0.3 ? '#efe6d2' : 'rgba(239,230,210,0.35)';
@@ -680,7 +700,7 @@ function renderDumateExec() {
         ctx.textAlign = 'center';
         ctx.font = 'bold 22px ' + UI_SERIF;
         ctx.fillStyle = '#aab6ff';
-        ctx.fillText('它认下了你的胜利，却没打算放你走', W / 2, H - 92);
+        ctx.fillText('蓝光劈开了 dodo 出生的那张退信单。', W / 2, H - 92);
         ctx.restore();
       }
     }

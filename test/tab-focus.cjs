@@ -33,6 +33,7 @@ function loadPlaywright() {
 
   // enter the game
   await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');   // skip the first-run letter
   await page.evaluate(() => new Promise(r => requestAnimationFrame(r)));
 
   const snap = () => page.evaluate(() => ({
@@ -57,8 +58,8 @@ function loadPlaywright() {
 
   console.log('while held  :', JSON.stringify(held));
   console.log('after release:', JSON.stringify(released));
-  const pass = held.overlay === true && held.hasFocus === true && held.paused === false &&
-    released.overlay === false && released.hasFocus === true;
+  const pass = held.overlay === true && held.hasFocus === true && held.paused === true &&
+    released.overlay === false && released.hasFocus === true && !released.paused;
   console.log(pass ? 'PASS: focus stayed on the page through 16 repeated Tab keydowns' : 'FAIL');
   await browser.close();
   process.exit(pass ? 0 : 1);

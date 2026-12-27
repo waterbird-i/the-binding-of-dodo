@@ -6,6 +6,13 @@ function startRun() {
   // already firing / walking in whatever direction was last pressed
   releaseInput();
   G.player = makePlayer(CHAR_DEFS[G.charIdx].id);
+  G.mail = null; G.confirmReplace = false; G.continueInfo = null;
+  G.resumed = false; G.slotStale = false; G.slotRunId = null; G.slotRevision = 0; G.checkpointPending = false;
+  G.runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  touchUI.classList.remove('overlay');
+  G.deathSource = null;
+  G.orbits = []; G.familiars = [];
+  G.freeze = G.hurtT = G.shake = 0;
   G.newUnlocks = [];
   G.unlockPopups = [];
   G.unlockPanel = false;
@@ -25,12 +32,12 @@ function startRun() {
   G.seedStr = custom ? G.pendingSeedStr : randomSeedString();
   G.pendingSeedStr = null;
   G.runSeed = seedFromString(G.seedStr);
-  G.devTainted = custom;
+  G.devTainted = custom || G.dev;
   LB.submitState = null;
+  G.state = 'play';
   loadFloor();
   if (custom) G.toast = { title: '种子局 · ' + G.seedStr, desc: '本局不计入排行榜与解锁', t: 3.2 };
   else if (DIFF_KEY !== 'normal') G.toast = { title: '难度 · ' + diffDef().label, desc: diffDef().desc, t: 3.2 };
-  G.state = 'play';
   SFX.start();
 }
 
@@ -57,6 +64,7 @@ function loadFloor() {
   G.floorIntro = { name: FLOOR_NAMES[G.floorNum - 1] || 'BASEMENT', num: G.floorNum,
     hard: G.hardFloor, curse: G.floorCurse, t: 3.0, max: 3.0 };
   enterRoom(G.floor.start, null);
+  saveCheckpoint();
 }
 
 function enterRoom(room, fromSide) {
@@ -91,6 +99,7 @@ function enterRoom(room, fromSide) {
   else if (fromSide === 'E') { p.x = FLOOR_X + FLOOR_W - 40; p.y = H / 2; }
   else { p.x = W / 2; p.y = H / 2 + 60; }
   p.vx = 0; p.vy = 0;
+  if (room.cleared) G.safePoint = { room, x: p.x, y: p.y };
   // keep the trinket entourage on top of the player after a room change
   for (const o of G.orbits) { o.x = p.x; o.y = p.y; }
   for (const f of G.familiars) { f.x = p.x; f.y = p.y; }
@@ -104,9 +113,11 @@ function enterRoom(room, fromSide) {
   }
 
   if (!room.cleared && !room.enemiesSpawned) {
-    spawnRoomEnemies(room);
+    withRng(floorSeed(G.runSeed, G.floorNum, room.seed ^ 0x711e), () => spawnRoomEnemies(room));
     room.enemiesSpawned = true;
+    if (room.kind === 'shop') G.replayGuards = room.paidGuards || 0;
   }
+  placeLetter(room);
   // resolve pending random pedestal items (same seeded-stream rule as shops)
   withRng(floorSeed(G.runSeed, G.floorNum, room.seed + G.player.itemsTaken.length * 977),
     () => resolvePedestals(room, G.player));
@@ -157,15 +168,28 @@ function spawnRoomEnemies(room) {
       + (G.floor.hard ? 1 : 0));
   const types = roomEnemyPool(depth);
   const wares = room.shopItems || [];
-  for (let i = 0; i < n; i++) {
-    let x, y, tries = 0;
-    do {
-      x = rand(FLOOR_X + 60, FLOOR_X + FLOOR_W - 60);
-      y = rand(FLOOR_Y + 60, FLOOR_Y + FLOOR_H - 60);
-      tries++;
-    } while (tries < 30 && (dist(x, y, G.player.x, G.player.y) < 190 || pointHitsRock(room, x, y) ||
-      wares.some(w => dist(x, y, w.x, w.y) < 80)));
-    G.enemies.push(makeEnemy(pick(types), x, y, depth));
+  const group = depth <= 2 && room.kind === 'normal' ? pick(['chase', 'flank', 'ranged']) : null;
+  const sideDoor = Math.abs(G.player.x - W / 2) > FLOOR_W / 3;
+  // 从安全格中挑选，避免随机重试耗尽后仍落在石头或门口。侧翼从入口两边夹击。
+  const spots = [];
+  for (let cy = 0; cy < ROWS; cy++) for (let cx = 0; cx < COLS; cx++) {
+    const x = FLOOR_X + (cx + 0.5) * TILE, y = FLOOR_Y + (cy + 0.5) * TILE;
+    if (dist(x, y, G.player.x, G.player.y) < 198 || pointHitsRock(room, x, y) ||
+        wares.some(w => dist(x, y, w.x, w.y) < 85) ||
+        Object.values(DOOR_POS).some(d => dist(x, y, d.x, d.y) < 90)) continue;
+    spots.push({ x, y });
+  }
+  for (let i = 0; i < n && spots.length; i++) {
+    let side;
+    if (group === 'flank' && i < 2) {
+      side = spots.filter(s => ((sideDoor ? s.y - H / 2 : s.x - W / 2) * (i ? 1 : -1)) >= TILE);
+    }
+    const spot = pick(side && side.length ? side : spots);
+    spots.splice(spots.indexOf(spot), 1);
+    const type = group === 'ranged' && i === 0 ? 'spitter'
+      : group === 'flank' && i < 2 ? (i ? 'fly' : 'gaper')
+      : G.floor.hard && i === 0 && room.kind === 'normal' ? 'sentry' : pick(types);
+    G.enemies.push(makeEnemy(type, spot.x + rand(-5, 5), spot.y + rand(-5, 5), depth));
   }
   SFX.spawn();   // one floor-shift sound for the whole wave, not one per enemy
 }
@@ -187,12 +211,14 @@ function spawnChallengeWave(room) {
 }
 
 function onRoomCleared(room) {
+  G.letter = null;
   room.cleared = true;
   G.shake = Math.max(G.shake, 4);
   SFX.doorOpen();
   // every cleared fight charges the spacebar item by one bar
   addActiveCharge(G.player, 1);
-  if (!G.devTainted) metaSave();   // persist the kill totals earned this room
+  if (room.kind === 'boss' && G.floorNum === 1) metaEvent('first_floor');
+  G.safePoint = { room, x: G.player.x, y: G.player.y };
   // room clear reward, Isaac style
   const roll = Math.random();
   const cx = clamp(G.player.x, FLOOR_X + 60, FLOOR_X + FLOOR_W - 60);
@@ -208,6 +234,7 @@ function onRoomCleared(room) {
   else if (roll < 0.44 + heartChance) room.pickups.push(makePickup('bomb', cx, cy - 50));
   else if (roll < 0.5 + heartChance) room.pickups.push(makePickup('battery', cx, cy - 50));
   else if (roll < 0.52 + heartChance) room.pickups.push(makePickup('soulheart', cx, cy - 50));
+  saveCheckpoint();
 }
 
 // altar payouts: the first two offerings may pay coins, the third always pays
@@ -226,6 +253,7 @@ function sacrificeReward(room, n) {
 }
 
 function onBossKilled(Gm, boss) {
+  if (Gm.state !== 'play') return;
   const room = Gm.room;
   // a dead boss takes its sweeping lasers with it
   Gm.lasers = Gm.lasers.filter(l => !l.src || (l.src !== boss && Object.getPrototypeOf(l.src) !== boss));
@@ -235,7 +263,7 @@ function onBossKilled(Gm, boss) {
   // ending the run — that second fight is boss #13.
   if (Gm.floorNum >= FLOOR_COUNT && boss && !boss.def.final) {
     Gm.shake = 20;
-    Gm.toast = { title: FINAL_BOSS_DEF.name, desc: '最终之影现身了!', t: 3 };
+    Gm.toast = { title: FINAL_BOSS_DEF.name, desc: '“只要邮局还开着，明天就会有人来。”', t: 3 };
     Gm.enemies.push(makeBoss(FINAL_BOSS_DEF, W / 2, H / 2 - 40));
     room.bossDef = FINAL_BOSS_DEF;
     Gm.bossFightHurt = false;   // the summoned fight is judged on its own
@@ -272,7 +300,7 @@ function onBossKilled(Gm, boss) {
     // MEGA dodo 倒下：先记下「这个角色通关过」。全部角色都通关后，每次
     // 击杀 MEGA dodo 都会弹出 dumate 的终极抉择（不止最后那一局——练废了
     // 还能再来，这是对用户初版触发方式的优化）。
-    if (!Gm.devTainted && Gm.player) {
+    if (!Gm.devTainted && !Gm.slotStale && Gm.player) {
       META.charWins[Gm.player.charId] = true;
       metaSave();
     }
@@ -290,7 +318,7 @@ function onBossKilled(Gm, boss) {
     if (Gm.floor.hard) spawnItemPedestal(room, W / 2 - 90, H / 2 + 95);
     resolvePedestals(room, Gm.player);
   } else {
-    room.trapdoor = { x: W / 2, y: H / 2 };
+    room.trapdoor = { x: W / 2, y: H / 2, blocked: dist(Gm.player.x, Gm.player.y, W / 2, H / 2) < 26 };
     // reward pedestal next to trapdoor — the risky floor pays double here too
     spawnItemPedestal(room, W / 2 + 90, H / 2);
     if (Gm.floor.hard) spawnItemPedestal(room, W / 2 - 90, H / 2);
@@ -298,19 +326,21 @@ function onBossKilled(Gm, boss) {
   }
 }
 
-// 通关结算：普通通关与 dumate 讨伐共用。timeOverride 用于「见好就收」——
+// 通关结算：普通通关与 dumate 讨伐共用。timeOverride 用于「把信寄出」——
 // 抉择界面上思考的时间不该算进通关成绩。
 function finishRunWin(Gm, dumate, timeOverride) {
+  if (Gm.state === 'dead' || Gm.state === 'win') return;
   Gm.stats.time = timeOverride != null ? timeOverride : (performance.now() - Gm.stats.startTime) / 1000;
   Gm.state = 'win';
   Gm.dumateWin = !!dumate;
-  if (!Gm.devTainted) {
+  expireCheckpoint();
+  if (!Gm.devTainted && !Gm.slotStale) {
     // 讨伐 dumate 的记录拆两段：主用时用击杀 MEGA dodo 的成绩（与
-    // 「见好就收」同一口径，两种通关在榜上可比），讨伐 dumate 的用时
+    // 「把信寄出」同一口径，两种通关在榜上可比），讨伐 dumate 的用时
     // 作为附加段记在括号里
-    if (dumate && Gm.dumatePreTime > 0) {
+    if (!Gm.resumed && dumate && Gm.dumatePreTime > 0) {
       lbSubmitWin(Gm.dumatePreTime, Math.max(0, Gm.stats.time - Gm.dumatePreTime));
-    } else {
+    } else if (!Gm.resumed) {
       lbSubmitWin(Gm.stats.time);
     }
     META.totals.wins++;
@@ -351,7 +381,8 @@ function resolveDumateOffer(accept) {
   G.dumatePreTime = G.stats.time;   // 排行榜主用时：击杀 MEGA dodo 的成绩
   G.state = 'play';
   const d = makeBoss(DUMATE_DEF, W / 2, H / 2 - 40);
-  d.hp = d.maxHpRef = Math.round(off.megaHp * 20);   // 用户设定：MEGA dodo 的 20 倍
+  d.hp = d.maxHpRef = Math.round(off.megaHp * 3);
+  d.hpWindow = null;   // 按上一战的实际血量计算，不再叠加一次难度或减负。
   G.enemies.push(d);
   G.room.bossDef = DUMATE_DEF;
   G.room.bossKilled = false;
@@ -359,7 +390,7 @@ function resolveDumateOffer(accept) {
   // 决战前最后的补给
   G.room.pickups.push(makePickup('soulheart', W / 2 - 120, H / 2 + 120));
   G.room.pickups.push(makePickup('soulheart', W / 2 + 120, H / 2 + 120));
-  G.toast = { title: 'dumate', desc: '终极之影现身了……祝你好运', t: 3.2 };
+  G.toast = { title: 'dumate', desc: '蓝色的笔尖停在了最后一横。', t: 3.2 };
   G.shake = 22;
   SFX.bossDie();
 }
@@ -397,9 +428,11 @@ function updateDumateExec(dt) {
 }
 
 function onPlayerDeath(Gm) {
+  if (Gm.state !== 'play') return;
   Gm.stats.time = (performance.now() - Gm.stats.startTime) / 1000;
   Gm.state = 'dead';
-  if (!Gm.devTainted) {
+  expireCheckpoint();
+  if (!Gm.devTainted && !Gm.slotStale) {
     META.totals.deaths++;
     metaEvent('death');
     metaSave();
@@ -409,6 +442,7 @@ function onPlayerDeath(Gm) {
 }
 
 function nextFloor(hard) {
+  if (G.floorNum === 1) metaEvent('first_floor');
   // leaving a floor without ever bleeding on it unlocks 神之首
   if (G.floorDamage === 0) metaEvent('no_damage_floor');
   G.hardFloor = !!hard;

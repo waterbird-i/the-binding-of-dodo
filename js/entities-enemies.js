@@ -42,7 +42,7 @@ function makeEnemy(type, x, y, depth = 1) {
   switch (type) {
     case 'gaper': return { ...base, r: 16, hp: 12 * hpScale, speed: rand(72, 88) * spMul, awake: false };
     case 'fly': return { ...base, r: 9, hp: 5 * hpScale, speed: rand(55, 70) * spMul, flying: true };
-    case 'spitter': return { ...base, r: 16, hp: 14 * hpScale, speed: 40 * spMul, charge: 0, shootCd: rand(1.2, 2.4), eyeX: 0, eyeY: 0, flying: true, homingShots: depth >= 8 };
+    case 'spitter': return { ...base, r: 16, hp: 14 * hpScale, speed: 40 * spMul, charge: 0, shootCd: rand(1.2, 2.4), eyeX: 0, eyeY: 0, flying: true, homingShots: depth >= 8, shotSpeed: depth <= 2 ? 155 : 230 };
     case 'hopper': return { ...base, r: 13, hp: 10 * hpScale, hopCd: rand(0.6, 1.4), squash: 0 };
     // rooted turret: never moves, fires a rotating four-way cross
     case 'sentry': return { ...base, r: 17, hp: 18 * hpScale, speed: 0, shootCd: rand(1.4, 2.6), charge: 0, spin: rand(TAU) };
@@ -61,7 +61,7 @@ function makeEnemy(type, x, y, depth = 1) {
   return { ...base, r: 14, hp: 10 * hpScale, speed: 60 * spMul };
 }
 
-function damageEnemy(G, e, dmg, kvx, kvy) {
+function damageEnemy(G, e, dmg, kvx, kvy, reply = false) {
   if (e._hp0 === undefined) e._hp0 = e.hp;   // full hp at first blood, for the execute threshold
   e.hp -= dmg;
   e.flash = 0.08;
@@ -84,10 +84,10 @@ function damageEnemy(G, e, dmg, kvx, kvy) {
     e.hp = 0;
     spawnExecFX(G, e.x, e.y);
   }
-  if (e.hp <= 0 && !e.dead) killEnemy(G, e);
+  if (e.hp <= 0 && !e.dead) killEnemy(G, e, reply);
 }
 
-function killEnemy(G, e) {
+function killEnemy(G, e, reply = false) {
   // death-rewrite hook: Globin's first death melts it into a reforming pile
   if (e.type === 'globin' && e.reforms > 0) {
     e.reforms--;
@@ -98,13 +98,25 @@ function killEnemy(G, e) {
     return;
   }
   e.dead = true;
+  // 有守卫时购买也会落盘。重进商店要再战，但已领取的掉落和击杀不能再发一次。
+  if (G.room.kind === 'shop') {
+    if (G.replayGuards > 0) { G.replayGuards--; return; }
+    G.room.paidGuards = (G.room.paidGuards || 0) + 1;
+  }
   G.stats.kills++;
   addRage(G.player, e.isBoss ? 0.35 : 0.09);
   tryDropSoulflame(G.player, e);
   // lifetime kill counter feeds the threshold unlocks (生气 dodo / 1UP!)
-  if (!G.devTainted) { META.totals.kills++; metaEvent('kill'); }
+  if (!G.devTainted && !G.slotStale) {
+    if (!META.credit || META.credit.id !== G.runId) META.credit = { id: G.runId, kills: 0 };
+    if (G.stats.kills > META.credit.kills) {
+      META.credit.kills = G.stats.kills;
+      META.totals.kills++;
+      metaEvent('kill');
+    }
+  }
   // death hook: Boom Fly detonates, hurting everything nearby — you included
-  if (e.type === 'boomfly') explodeAt(G, e.x, e.y, 72, 10, true);
+  if (e.type === 'boomfly' && !reply) explodeAt(G, e.x, e.y, 72, 10, true);
   spawnBlood(G, e.x, e.y, e.isBoss ? 40 : 14);
   G.room.stains.push({ x: e.x, y: e.y, r: e.isBoss ? 40 : 16, seed: randi(1, 1e9) });
   // World hit-stop on the killing blow. Before this the only pause in the game
@@ -159,7 +171,7 @@ function findFreeSpot(room, x, y) {
   return { x: W / 2, y: H / 2 };
 }
 
-function updateEnemies(G, dt) {
+function updateEnemies(G, dt, elapsed = dt) {
   const p = G.player;
   const room = G.room;
   for (const e of G.enemies) {
@@ -170,15 +182,23 @@ function updateEnemies(G, dt) {
       if (e.hpLag === undefined || e.hpLag < r) e.hpLag = r;
       else e.hpLag = Math.max(r, e.hpLag - dt * 0.8);
     }
-    e.anim += dt;
+    if (e.dead) continue;
+    // 寒冬按施放时的目标计时。受击定格不延长冻结，已中的毒和减速独立计时。
+    e.frozenFrame = e.freezeT > 0;
+    if (e.frozenFrame) {
+      e.freezeT = Math.max(0, e.freezeT - elapsed);
+      if (e.freezeT < 1e-9) e.freezeT = 0;
+      e.hitstop = Math.max(0, (e.hitstop || 0) - dt);
+      e.knockX = e.knockY = 0;
+    } else e.anim += dt;
     e.flash = Math.max(0, e.flash - dt);
     if (e.hitPop > 0) e.hitPop = Math.max(0, e.hitPop - dt);
     // hit-stop: the enemy that just got hit holds still for a couple of frames
-    if (e.hitstop > 0) { e.hitstop -= dt; continue; }
+    if (!e.frozenFrame && e.hitstop > 0) { e.hitstop -= dt; continue; }
     // materialize window: rising out of the floor — no move / attack / contact
-    if (e.spawnT > 0) { e.spawnT -= dt; continue; }
+    if (e.spawnT > 0) { if (!e.frozenFrame) e.spawnT -= dt; continue; }
     // Globin pile: reforming puddle, inert until it stands back up
-    if (e.type === 'globin' && e.pile > 0) { e.pile -= dt; continue; }
+    if (e.type === 'globin' && e.pile > 0) { if (!e.frozenFrame) e.pile -= dt; continue; }
     // knockback decay
     e.x += e.knockX * dt; e.y += e.knockY * dt;
     e.knockX *= Math.pow(0.0001, dt); e.knockY *= Math.pow(0.0001, dt);
@@ -192,7 +212,8 @@ function updateEnemies(G, dt) {
       }
       if (e.hp <= 0 && !e.dead) { killEnemy(G, e); continue; }
     }
-    if (e.slowT > 0) e.slowT -= dt;
+    if (e.slowT > 0) e.slowT = Math.max(0, e.slowT - dt);
+    if (e.frozenFrame) continue;
     const slow = e.slowT > 0 ? 0.45 : 1;
 
     const dx = p.x - e.x, dy = p.y - e.y;
@@ -241,7 +262,7 @@ function updateEnemies(G, dt) {
           e.shootCd = rand(1.6, 2.6);
           const a = Math.atan2(dy, dx);
           // deep-floor spitters fire tracking shots
-          addEnemyTear(G, e.x, e.y + 6, a, 230, 7, e.shotDmg,
+          addEnemyTear(G, e.x, e.y + 6, a, e.shotSpeed, 7, e.shotDmg,
             e.homingShots ? { homing: 2.0, homeT: 1.3 } : null);
           SFX.spit();
         }
@@ -333,7 +354,7 @@ function updateEnemies(G, dt) {
     if (!e.dead && (e.z || 0) < 24 && dist(e.x, e.y, p.x, p.y) < e.r + p.r - 2) {
       const cdm = p.contactDamage + (rageBerserk(p) ? 3 : 0);
       if (cdm > 0) damageEnemy(G, e, cdm * dt * 6, e.x - p.x, e.y - p.y);
-      hurtPlayer(G, e.touchDamage, e.x, e.y);
+      hurtPlayer(G, e.touchDamage, e.x, e.y, e.isBoss ? e.name + ' 接触' : '敌人接触');
     }
   }
   G.enemies = G.enemies.filter(e => !e.dead);
@@ -389,7 +410,7 @@ function updateEnemyShots(G, dt) {
     if (dist(s.x, s.y, p.x, p.y) < s.r + p.r - 2) {
       s.dead = true;
       spawnSplash(G, s.x, s.y, '#b3241a');
-      hurtPlayer(G, s.dmg || 1, s.x, s.y);
+      hurtPlayer(G, s.dmg || 1, s.x, s.y, '敌方子弹');
     }
   }
   G.eshots = G.eshots.filter(s => !s.dead);
@@ -408,6 +429,9 @@ function addEnemyLaser(G, o) {
 function updateLasers(G, dt) {
   const p = G.player;
   for (const l of G.lasers) {
+    const owner = l.owner || l.src;
+    if (owner && owner.dead && l.warm > 0) { l.dead = true; continue; }
+    if (l.warm > 0 && owner && (owner.freezeT > 0 || owner.frozenFrame)) continue;
     l.anim += dt;
     // beams stay glued to their source while it lives
     if (l.src && !l.src.dead) { l.x = l.src.x; l.y = l.src.y - (l.src.z || 0); }
@@ -415,8 +439,8 @@ function updateLasers(G, dt) {
     l.angle += (l.spin || 0) * dt;
     l.life -= dt;
     if (l.life <= 0) { l.dead = true; continue; }
-    if (segCircleHit(l.x, l.y, l.angle, l.len, p.x, p.y, p.r + l.w * 0.4)) {
-      hurtPlayer(G, l.dmg, l.x + Math.cos(l.angle) * 20, l.y + Math.sin(l.angle) * 20);
+    if (segCircleHit(l.x, l.y, l.angle, l.len, p.x, p.y, laserHitRadius(p, l.w))) {
+      hurtPlayer(G, l.dmg, l.x + Math.cos(l.angle) * 20, l.y + Math.sin(l.angle) * 20, '持续激光');
     }
   }
   G.lasers = G.lasers.filter(l => !l.dead);
@@ -477,7 +501,7 @@ function updateFamiliars(G, dt) {
   });
 }
 
-function hurtPlayer(G, dmg, fromX, fromY) {
+function hurtPlayer(G, dmg, fromX, fromY, source = '接触伤害') {
   const p = G.player;
   if (G.dev || p.invuln > 0 || G.state !== 'play' || G.paused) return;
   // Holy Mantle: the per-room shield eats one hit completely
@@ -522,11 +546,11 @@ function hurtPlayer(G, dmg, fromX, fromY) {
   const a = Math.atan2(p.y - fromY, p.x - fromX);
   p.vx += Math.cos(a) * 220;
   p.vy += Math.sin(a) * 220;
-  resolvePlayerDeath(G);
+  resolvePlayerDeath(G, source);
 }
 
 // shared "did that kill you?" resolution — extra lives fire first
-function resolvePlayerDeath(G) {
+function resolvePlayerDeath(G, source) {
   const p = G.player;
   if (p.hp > 0) return;
   if (p.extraLives > 0) {
@@ -538,6 +562,7 @@ function resolvePlayerDeath(G) {
     SFX.item();
     return;
   }
+  G.deathSource = source || '生命耗尽';
   onPlayerDeath(G);
 }
 

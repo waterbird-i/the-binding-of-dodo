@@ -1,6 +1,6 @@
 'use strict';
 // ============ meta progress: unlocks that survive death ============
-// The whole "save file" is one localStorage key — the game still runs from a
+// Persistent unlocks stay under their original localStorage key — the game still runs from a
 // double-clicked index.html with no server. Dev-tainted runs never write here
 // (same anti-cheat rule as the leaderboard).
 const META_KEY = 'dodo_meta_v1';
@@ -9,6 +9,8 @@ const META = {
   totals: { kills: 0, deaths: 0, wins: 0 },
   unlocked: {},          // unlock id -> true
   charWins: {},          // char id -> true, 该角色击杀过一次 MEGA dodo
+  introSeen: false,
+  credit: null,          // 最近一局已计入累计的最高击杀序号，防止重打未完成房重复记账
   selChar: 'dodo',       // last character picked on the menu
   diff: 'normal',        // difficulty preset: 'easy' | 'normal' | 'hard' (js/utils.js)
 };
@@ -21,6 +23,9 @@ function metaLoad() {
     if (d && d.totals) Object.assign(META.totals, d.totals);
     if (d && d.unlocked) Object.assign(META.unlocked, d.unlocked);
     if (d && d.charWins) Object.assign(META.charWins, d.charWins);
+    if (d && d.credit && typeof d.credit.id === 'string' && Number.isSafeInteger(d.credit.kills))
+      META.credit = d.credit;
+    if (d && d.introSeen === true) META.introSeen = true;
     if (d && typeof d.selChar === 'string') META.selChar = d.selChar;
     if (d && DIFFICULTY_PRESETS[d.diff]) META.diff = d.diff;
   } catch (e) { /* blocked storage (incognito): play without persistence */ }
@@ -28,7 +33,7 @@ function metaLoad() {
 function metaSave() {
   try {
     localStorage.setItem(META_KEY, JSON.stringify(
-      { totals: META.totals, unlocked: META.unlocked, charWins: META.charWins, selChar: META.selChar, diff: META.diff }));
+      { totals: META.totals, unlocked: META.unlocked, charWins: META.charWins, selChar: META.selChar, diff: META.diff, introSeen: META.introSeen, credit: META.credit }));
   } catch (e) { /* ignore */ }
 }
 metaLoad();
@@ -100,7 +105,7 @@ const UNLOCK_DEFS = [
   { id: 'glass_cannon', kind: 'item', label: '玻璃大炮',  how: '通关一次',              test: t => t.wins >= 1 },
   { id: 'one_up',       kind: 'item', label: '1UP!',      how: '累计击杀 500 只怪物',   test: t => t.kills >= 500 },
   { id: 'dead_cat',     kind: 'item', label: '死猫',      how: '累计死亡 10 次',        test: t => t.deaths >= 10 },
-  { id: 'char_rage',    kind: 'char', label: '生气 dodo', how: '累计击杀 300 只怪物',   test: t => t.kills >= 300 },
+  { id: 'char_rage',    kind: 'char', label: '生气 dodo', how: '通过第一层或累计击杀 300 只怪物', on: 'first_floor', test: t => t.kills >= 300 },
   { id: 'char_dark',    kind: 'char', label: '暗黑 dodo', how: '通关一次',              test: t => t.wins >= 1 },
   { id: 'char_lost',    kind: 'char', label: '迷失 dodo', how: '累计死亡 25 次',        test: t => t.deaths >= 25 },
   { id: 'char_gambler', kind: 'char', label: '赌徒 dodo', how: '单局同时持有 25 金币',  on: 'coins_25' },

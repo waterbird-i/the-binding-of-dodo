@@ -19,7 +19,7 @@ const ITEM_DEFS = [
     apply(p) { p.range += 110; p.shotSpeed += 60; } },
   { id: 'dodo_heart', name: 'dodo 之心', desc: '生命上限+1 并回满!', icon: 'heart',
     apply(p) { p.maxHp += 2; p.hp = p.maxHp + 2; } },
-  { id: 'triple_feather', name: '三重羽毛', desc: '三发齐射!', icon: 'feather',
+  { id: 'triple_feather', name: '三重羽毛', desc: '多两发 · 射击间隔 +15%', icon: 'feather',
     apply(p) { p.multishot += 2; p.fireDelay *= 1.15; } },
   { id: 'magnet_tear', name: '磁力眼泪', desc: '眼泪追踪敌人!', icon: 'magnet',
     apply(p) { p.homing = true; p.appearance.tearColor = '#e8c8f0'; } },
@@ -41,7 +41,7 @@ const ITEM_DEFS = [
       p.laser = true; p.damage += 2.2; p.range += 60;
       p.appearance.eyeColor = '#c9231a'; p.appearance.aura = 'rgba(160,20,14,0.35)';
     } },
-  { id: 'boom_tear', name: '炸裂之泪', desc: '眼泪落点爆炸!', icon: 'bomb',
+  { id: 'boom_tear', name: '炸裂之泪', desc: '落点爆炸 · 攻击提高 · 间隔 +8%', icon: 'bomb',
     apply(p) { p.explosive += 42; p.damage += 0.6; p.fireDelay *= 1.08; } },
   { id: 'rubber_ball', name: '橡胶弹球', desc: '眼泪弹墙两次!', icon: 'ball',
     apply(p) { p.bounce += 2; p.shotSpeed += 40; p.appearance.tearColor = '#8fd3c1'; } },
@@ -154,7 +154,7 @@ const ITEM_DEFS = [
     } },
 
   // --- 56..88 mechanics items: each one rides a dedicated engine hook ---
-  { id: 'ipecac', name: '吐根糖浆', desc: '巨型毒爆弹 会炸到自己!', icon: 'flask', tint: '#5f8a2e',
+  { id: 'ipecac', name: '吐根糖浆', desc: '巨型爆弹 · 间隔 +40% · 会自伤', icon: 'flask', tint: '#5f8a2e',
     apply(p) {
       p.explosive += 64; p.ipecac = true; p.damage += 3.2;
       p.fireDelay *= 1.4; p.appearance.tearColor = '#86a83c';
@@ -202,7 +202,7 @@ const ITEM_DEFS = [
     apply(p) { p.spectral = true; p.fireDelay *= 0.85; p.appearance.aura = 'rgba(60,50,90,0.35)'; } },
   { id: 'coal_dust', name: '煤尘', desc: '远程增伤 + 弹速上升!', icon: 'iron', tint: '#514c44',
     apply(p) { p.distGrow += 0.5; p.shotSpeed += 80; } },
-  { id: 'twin_feather', name: '双子羽毛', desc: '多一发眼泪!', icon: 'feather', tint: '#8fd3c1',
+  { id: 'twin_feather', name: '双子羽毛', desc: '多一发 · 射击间隔 +6%', icon: 'feather', tint: '#8fd3c1',
     apply(p) { p.multishot += 1; p.fireDelay *= 1.06; } },
   { id: 'fang_charm', name: '獠牙护符', desc: '暴击率大幅上升!', icon: 'tooth', tint: '#c9231a',
     apply(p) { p.crit += 0.3; } },
@@ -222,7 +222,7 @@ const ITEM_DEFS = [
     apply(p) { p.damage += 3.6; p.maxHp -= 1; p.appearance.aura = 'rgba(120,20,20,0.35)'; } },
   { id: 'lucky_penny', name: '幸运便士', desc: '金币+8 幸运上升!', icon: 'key', tint: '#c87f33',
     apply(p) { p.coins += 8; p.luck += 2; } },
-  { id: 'splinter_shot', name: '碎裂弹头', desc: '落地分裂 + 多一发!', icon: 'feather', tint: '#a8d86a',
+  { id: 'splinter_shot', name: '碎裂弹头', desc: '落地分裂 · 多一发 · 间隔 +10%', icon: 'feather', tint: '#a8d86a',
     apply(p) { p.split = Math.max(p.split, 1); p.multishot += 1; p.fireDelay *= 1.1; } },
   { id: 'aura_candle', name: '光环烛火', desc: '眼泪携带灼烧光环!', icon: 'candle', tint: '#9fc6e8',
     apply(p) { p.tearAura += 2.2; p.appearance.tearColor = '#ffe9b8'; } },
@@ -350,12 +350,12 @@ const ACTIVE_DEFS = [
   { id: 'act_bomb_bag', name: '炸弹锦囊', desc: '立刻获得两颗炸弹!', icon: 'bomb', tint: '#8a9451',
     active: true, cost: 2,
     use(G) { G.player.bombs += 2; SFX.chest(); } },
-  { id: 'act_freeze', name: '寒冬之息', desc: '冻结所有敌人 5 秒!', icon: 'ice',
+  { id: 'act_freeze', name: '寒冬之息', desc: '冻结敌人和首领 5 秒，已发弹幕仍危险', icon: 'ice',
     active: true, cost: 4,
     use(G) {
       for (const e of G.enemies) {
         if (e.dead) continue;
-        e.slowT = Math.max(e.slowT, 5);
+        e.freezeT = 5;
         spawnSplash(G, e.x, e.y, '#bfe6ff');
       }
       SFX.pause(true);
@@ -368,21 +368,27 @@ const ACTIVE_DEFS = [
     use(G) {
       const p = G.player;
       const exclude = p.itemsTaken.slice();
-      let n = 0;
+      // 重摇序号随房间保存，动画和其他房间用掉的随机数不会改变下一次结果。
+      G.room.rerolls = (G.room.rerolls || 0) + 1;
+      const seed = floorSeed(G.runSeed, G.floorNum, G.room.seed ^ Math.imul(G.room.rerolls, 0xd601));
+      let n = 0, slot = 0;
       for (const ped of G.room.pedestals) {
         if (ped.taken || !ped.def) continue;
-        if (ped.def.active) {
-          const others = ACTIVE_DEFS.filter(d => d.id !== ped.def.id && d.id !== 'act_d6');
-          ped.def = pick(others);
-        } else {
-          exclude.push(ped.def.id);
-          ped.def = randomItemDef(exclude, ped.pool);
-          exclude.push(ped.def.id);
+        const own = ped.def.id;
+        const next = withRng(seed + slot++, () => choosePedestal(ped, exclude.concat(own)));
+        if (!next) {
+          if (exclude.includes(own)) ped.taken = true;
+          else exclude.push(own);
+          continue;
         }
+        ped.def = next;
+        if (ped.savedCharge != null) ped.savedCharge = Math.min(ped.savedCharge, next.cost);
+        exclude.push(next.id);
         ped.anim = rand(10);
         spawnSplash(G, ped.x, ped.y - 22, '#9fc6e8');
         n++;
       }
+      finishPedestalGroup(G.room);
       if (n) {
         G.toast = { title: '六面骰', desc: '命运重掷了 ' + n + ' 件道具!', t: 1.8 };
         G.shake = Math.max(G.shake, 4);
@@ -473,14 +479,15 @@ function randomItemDef(exclude, pool) {
   let cand = poolDefs(pool).filter(fresh);
   if (!cand.length) cand = ITEM_DEFS.filter(fresh);
   const depth = (typeof G !== 'undefined' && G.floorNum) ? G.floorNum : 1;
-  return cand.length ? pickTiered(cand, depth) : pick(ITEM_DEFS);
+  return cand.length ? pickTiered(cand, depth) : pick(ITEM_DEFS.filter(d => !metaItemLocked(d.id) && !charBansItem(d.id)));
 }
 
 function spawnItemPedestal(room, x, y, pool) {
   // clamp into floor area
   x = clamp(x, FLOOR_X + 40, FLOOR_X + FLOOR_W - 40);
   y = clamp(y, FLOOR_Y + 40, FLOOR_Y + FLOOR_H - 40);
-  const exclude = (typeof G !== 'undefined' && G.player) ? G.player.itemsTaken : [];
+  const exclude = (typeof G !== 'undefined' && G.player) ? G.player.itemsTaken.slice() : [];
+  for (const o of room.pedestals) if (o.def && !o.taken) exclude.push(o.def.id);
   const spot = findFreeSpot(room, x, y);
   room.pedestals.push({ x: spot.x, y: spot.y, def: randomItemDef(exclude, pool),
     pool: pool || null, anim: rand(10), taken: false });
@@ -532,17 +539,54 @@ function stockShop(room, depth) {
 
 // resolve deferred pedestal contents (random passive / random active) the
 // moment the player could actually see them
-function resolvePedestals(room, p) {
-  for (const ped of room.pedestals) {
-    if (ped.def) { ped.pendingRandom = ped.pendingActive = false; continue; }
-    if (ped.pendingActive) {
-      ped.def = pick(ACTIVE_DEFS);
-      ped.pendingActive = false;
-    } else if (ped.pendingRandom) {
-      ped.def = randomItemDef(p ? p.itemsTaken : [], ped.pool);
-      ped.pendingRandom = false;
-    }
+const OPENING_TEAR_ITEMS = new Set([
+  'triple_feather', 'quad_feather', 'twin_feather', 'splinter_shot', 'magnet_tear',
+  'bone_needle', 'sharp_bone', 'boom_tear', 'rubber_ball', 'rubber_cement',
+  'ouija_board', 'parasite', 'godhead',
+]);
+
+function choosePedestal(ped, exclude, opening = false) {
+  if (ped.pendingActive || (ped.def && ped.def.active)) {
+    const available = ACTIVE_DEFS.filter(d => !exclude.includes(d.id) && (!ped.def || d.id !== 'act_d6'));
+    return available.length ? pick(available) : null;
   }
+  const available = poolDefs(ped.pool).filter(d =>
+    !exclude.includes(d.id) && !metaItemLocked(d.id) && !charBansItem(d.id));
+  if (opening && chance(0.385)) {
+    const shots = available.filter(d => OPENING_TEAR_ITEMS.has(d.id));
+    if (shots.length) return pickTiered(shots, G.floorNum);
+  }
+  return available.length ? pickTiered(available, G.floorNum) : null;
+}
+
+function finishPedestalGroup(room) {
+  if (room.kind !== 'treasure') return;
+  const left = room.pedestals.filter(o => !o.taken && o.def);
+  if (left.length === 1 && !room.pedestals.some(o => o.taken && o.doubleTake)) {
+    left[0].choiceGroup = null;
+    left[0].doubleTake = false;
+  }
+}
+
+function resolvePedestals(room, p) {
+  const exclude = p ? p.itemsTaken.slice() : [];
+  for (const ped of room.pedestals) if (!ped.taken && ped.def) exclude.push(ped.def.id);
+  for (const ped of room.pedestals) {
+    if (ped.taken) continue;
+    if (!ped.def && (ped.pendingActive || ped.pendingRandom)) {
+      const opening = G.floorNum === 1 && room.kind === 'treasure' && ped === room.pedestals[0];
+      ped.def = choosePedestal(ped, exclude, opening);
+      if (!ped.def && !room.pedestals.some(o => o.def && !o.taken)) {
+        // 整池抽空时保留一座，沿用原来的跨池回退。
+        ped.def = randomItemDef(exclude, ped.pool);
+      }
+      if (ped.def) exclude.push(ped.def.id);
+      else ped.empty = true;
+    }
+    ped.pendingRandom = ped.pendingActive = false;
+  }
+  if (room.pedestals.some(o => o.empty)) room.pedestals = room.pedestals.filter(o => !o.empty);
+  finishPedestalGroup(room);
 }
 
 // ============ devil deals ============

@@ -120,6 +120,7 @@ function pointHitsRock(room, x, y) {
 
 // --- tears ---
 function spawnPlayerTears(G, dirX, dirY) {
+  replyToLetter(G);
   const p = G.player;
   const baseAngle = Math.atan2(dirY, dirX);
   const n = p.multishot;
@@ -133,7 +134,7 @@ function spawnPlayerTears(G, dirX, dirY) {
     const crit = p.crit > 0 && chance(p.crit);
     G.tears.push({
       x: p.x + dirX * 12, y: p.y - 10 + dirY * 12,
-      vx, vy,
+      vx, vy, mainShot: true,
       r: p.tearSize * (crit ? 1.35 : 1),
       damage: p.damage * rageDmgMul(p) * (crit ? p.critMul : 1),
       crit,
@@ -191,6 +192,7 @@ function laserChargeTime(p) {
 }
 
 function fireBrimstone(G, dirX, dirY) {
+  replyToLetter(G);
   const p = G.player;
   const base = Math.atan2(dirY, dirX);
   const n = p.multishot;
@@ -216,6 +218,7 @@ function fireBrimstone(G, dirX, dirY) {
     for (let hop = 0; hop < 6 && remaining > 1; hop++) {
       const hit = beamWallHit(bx, by, a);
       const seg = Math.min(remaining, hit.t);
+      stampLetter(G, bx, by, a, seg, beamW / 2);
       spawnBeam(G, bx, by, a, seg, beamW, true, dmg, { ...payload, distBase });
       if (p.tearAura > 0) {
         G.beams.push({
@@ -282,6 +285,8 @@ function splitBeamEnd(G, p, x, y, angle) {
   }
 }
 
+function laserHitRadius(p, width) { return p.r + width * 0.4; }
+
 // hitscan beam: damages on spawn, then lingers purely as a visual.
 // opts carries the tear-item payload for friendly (player) beams.
 function spawnBeam(G, x, y, angle, len, w, friendly, dmg, opts) {
@@ -301,7 +306,7 @@ function spawnBeam(G, x, y, angle, len, w, friendly, dmg, opts) {
           if (opts.distGrow) d *= 1 + frac * opts.distGrow;
           if (opts.distShrink) d *= Math.max(0.35, 1.45 - frac * opts.distShrink * 1.6);
         }
-        damageEnemy(G, e, d, dx, dy);
+        damageEnemy(G, e, d, dx, dy, opts && opts.reply);
         if (opts) {
           if (opts.poison > 0) { e.poison = opts.poison; e.poisonT = 3; }
           if (opts.slow > 0) e.slowT = 1.6;
@@ -311,7 +316,7 @@ function spawnBeam(G, x, y, angle, len, w, friendly, dmg, opts) {
     }
   } else {
     const p = G.player;
-    if (segCircleHit(x, y, angle, len, p.x, p.y, p.r + w * 0.4)) hurtPlayer(G, dmg, x, y);
+    if (segCircleHit(x, y, angle, len, p.x, p.y, laserHitRadius(p, w))) hurtPlayer(G, dmg, x, y, '瞬发激光');
   }
   G.shake = Math.max(G.shake, friendly ? 5 : 9);
 }
@@ -359,6 +364,8 @@ function updateTears(G, dt) {
       }
     }
     const step = Math.hypot(t.vx * dt, t.vy * dt);
+    if (t.mainShot && G.letter && step > 0)
+      stampLetter(G, t.x, t.y, Math.atan2(t.vy, t.vx), Math.min(step, t.range - t.traveled), t.r);
     t.x += t.vx * dt; t.y += t.vy * dt;
     t.traveled += step;
     // Godhead: the tear carries a damage aura that ticks while it flies
@@ -407,7 +414,7 @@ function updateTears(G, dt) {
             spawnSplash(G, t.x, t.y, '#cfd3da', 0.8);
             break;
           }
-          damageEnemy(G, e, tearDamage(t), t.vx, t.vy);
+          damageEnemy(G, e, tearDamage(t), t.vx, t.vy, t.reply);
           if (t.poison > 0) { e.poison = t.poison; e.poisonT = 3; }
           if (t.slow > 0) e.slowT = 1.6;
           if (t.hitSet) t.hitSet.add(e);
@@ -488,7 +495,7 @@ function explodeAt(G, x, y, radius, damage, selfHarm) {
   }
   if (selfHarm) {
     const p = G.player;
-    if (dist(x, y, p.x, p.y) < radius + p.r) hurtPlayer(G, 1, x, y);
+    if (dist(x, y, p.x, p.y) < radius + p.r) hurtPlayer(G, 1, x, y, '爆炸');
   }
   G.shake = Math.max(G.shake, 6);
   SFX.boom();

@@ -105,9 +105,8 @@ module.exports = async ({ page, context, consoleErrors }) => {
     const e = makeBoss(FINAL_BOSS_DEF, W / 2, H / 2);
     e.spawnT = 0;
     G.enemies = [e];
-    out.hpBase = FINAL_BOSS_DEF.hp >= 40000;
-    // 用户设定：最终 Boss 同规则——血量不超过玩家 60s 站桩输出，不设下限
-    out.hpCap = e.maxHpRef <= Math.round(estimatePlayerDPS(G.player) * BOSS_CAP_FIGHT_SECONDS);
+    out.hpBase = FINAL_BOSS_DEF.hp === 5600;
+    out.hpCap = e.maxHpRef >= Math.round(FINAL_BOSS_DEF.hp * 0.8);
     out.hpNoMin = e.maxHpRef <= FINAL_BOSS_DEF.hp;
 
     // let the real idle→attack picker run: outside rage it should stack one
@@ -185,9 +184,9 @@ module.exports = async ({ page, context, consoleErrors }) => {
     G.floorNum = savedFloor;
     return out;
   });
-  ok('最终 Boss 基础血量 >= 40000', finalBuff.hpBase);
-  ok('最终 Boss 血量不超过 60s 玩家站桩输出', finalBuff.hpCap);
-  ok('最终 Boss 不再保底抬血量（不设下限）', finalBuff.hpNoMin);
+  ok('最终 Boss 标准基准血量 5600', finalBuff.hpBase);
+  ok('最终 Boss 极弱组合减负不超过 20%', finalBuff.hpCap);
+  ok('最终 Boss 不高于楼层基准', finalBuff.hpNoMin);
   ok('最终 Boss 平时主副技能同时施放', finalBuff.sideCasts >= 1 && finalBuff.sideDistinct,
     JSON.stringify(finalBuff));
   ok('狂暴后同时施放 3 个技能（主 + 2 副）', finalBuff.rageSides >= 2, 'rageSides=' + finalBuff.rageSides);
@@ -198,7 +197,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
   ok('副技能光束随 Boss 死亡清除', finalBuff.sideLaserSpawned && finalBuff.sideLaserCleared);
 
   // ------------------------------------------- new balance & presentation rules
-  section('蓄力激光 + Boss 60s 站桩上限 + 楼层横幅');
+  section('蓄力激光 + Boss 楼层基准 + 楼层横幅');
   const newRules = await page.evaluate(async () => {
     const out = {};
     const frame = () => new Promise(r => requestAnimationFrame(r));
@@ -231,9 +230,7 @@ module.exports = async ({ page, context, consoleErrors }) => {
     for (let i = 0; i < 30; i++) updatePlay(1 / 60);
     out.chargeBleeds = p.laserCharge === 0;
 
-    // boss hp window: a pumped build is floored at 12s of its own output (no
-    // more two-second melt) and a weak build is capped at 55s (no war of
-    // attrition). Floor 1 keeps its tutorial hp on either side of the window.
+    // 第六层即使与第五层交换首领，也应使用第六层基准。
     const savedFloorNum = G.floorNum;
     G.floorNum = 6;
     const pumped = makePlayer();
@@ -241,23 +238,19 @@ module.exports = async ({ page, context, consoleErrors }) => {
     const savedPlayer = G.player; G.player = pumped;
     const dps = estimatePlayerDPS(pumped);
     const b6 = makeBoss(bossDefForFloor(6), W / 2, H / 2);
-    out.maxCapHolds = b6.maxHpRef <= Math.round(dps * BOSS_CAP_FIGHT_SECONDS);
-    out.floorHolds = b6.maxHpRef >= Math.min(Math.round(dps * BOSS_MIN_FIGHT_SECONDS),
-      Math.round(BOSS_DEFS[5].hp * BOSS_MAX_INFLATE));
-    out.noFastKill = b6.maxHpRef / dps >= BOSS_MIN_FIGHT_SECONDS - 0.5;
-    out.inflateCapped = b6.maxHpRef <= Math.round(BOSS_DEFS[5].hp * BOSS_MAX_INFLATE);
-    // a build that far outgrows the inflation cap DOES get a speed kill
+    out.atTable = b6.maxHpRef === BOSS_DEFS[5].hp;
+    out.fastKill = b6.maxHpRef / dps < 3;
+    // 多发收益不会被首领加血抵消。
     const melt = makePlayer(); melt.damage = 60; melt.fireDelay = 0.1; melt.multishot = 4;
     G.player = melt;
     const meltDps = estimatePlayerDPS(melt);
     out.meltSecs = makeBoss(bossDefForFloor(6), W / 2, H / 2).maxHpRef / meltDps;
-    // a starter build must not be handed the table hp either: the ceiling pulls
-    // floor 6's 3800 down to ~55s of its fire, which is the point of the cap
+    // 极弱组合仍有有限减负。
     const weak = makePlayer();
     G.player = weak;
     const weakDps = estimatePlayerDPS(weak);
     const bw = makeBoss(bossDefForFloor(6), W / 2, H / 2);
-    out.weakCapped = bw.maxHpRef <= Math.round(weakDps * BOSS_CAP_FIGHT_SECONDS);
+    out.weakCapped = bw.maxHpRef === BOSS_DEFS[5].hp - Math.round((BOSS_DEFS[5].hp - weakDps * 90) * 0.2);
     out.weakNotInflated = bw.maxHpRef <= BOSS_DEFS[5].hp;
     // floor 1 keeps its tutorial hp even for the pumped build
     G.player = pumped;
@@ -273,50 +266,34 @@ module.exports = async ({ page, context, consoleErrors }) => {
   ok('激光蓄力满才发射（约 ' + 0.5 + 's）', newRules.chargeGate);
   ok('蓄力期间不再发普通眼泪', newRules.tearsSuppressed);
   ok('提前松手蓄力清零', newRules.chargeBleeds);
-  ok('2 层起 Boss 血量不超过 55s 玩家站桩输出', newRules.maxCapHolds);
-  ok('Boss 血量按 8s 站桩输出抬起下限，且不低于血表值', newRules.floorHolds && newRules.noFastKill);
-  ok('血量抬升有上限：不超过血表 ×1.5', newRules.inflateCapped);
-  ok('远超抬升上限的 build 才能真正速杀（4 秒内）',
-    newRules.meltSecs < 4, newRules.meltSecs.toFixed(1) + 's');
-  ok('裸装 build 的 Boss 血量仍被上限压低（不按血表硬撑）', newRules.weakCapped && newRules.weakNotInflated);
+  ok('轮换后第六层强装仍按实际层数基准', newRules.atTable);
+  ok('强装可在三秒内速杀', newRules.fastKill);
+  ok('四发组合继续缩短理论耗时', newRules.meltSecs < 1, newRules.meltSecs.toFixed(1) + 's');
+  ok('第六层裸装只减去超出 90 秒输出部分的两成', newRules.weakCapped && newRules.weakNotInflated);
   ok('第 1 层 Boss 血量保持教学难度', newRules.floor1Untouched);
 
-  // ---------------------- boss hp window: 12s floor, 55s ceiling of player dps
+  // 第二层固定血量，不同装备的输出差要体现为战斗时间差。
   const bossHpCap = await page.evaluate(() => {
-    const p = G.player;
-    const savedFloor = G.floorNum;
-    const saved = { damage: p.damage, fireDelay: p.fireDelay, multishot: p.multishot, laser: p.laser, crit: p.crit, familiars: p.familiars, poison: p.poison };
-    // a stacked build on floor 2: its raw output would melt Duodeno, so the
-    // window lifts the fight to the 12s floor — and no further
-    Object.assign(p, { damage: 60, fireDelay: 0.1, multishot: 4, laser: false, crit: 0, familiars: 0, poison: 0 });
+    const original = G.player, num = G.floorNum;
     G.floorNum = 2;
-    const strong = makeBoss(BOSS_DEFS[1], W / 2, H / 2);
-    const dps = estimatePlayerDPS(p);
-    // floor 1 keeps the tutorial fight even for the same stacked build
-    G.floorNum = 1;
-    const tut = makeBoss(BOSS_DEFS[0], W / 2, H / 2);
-    G.floorNum = savedFloor;
-    Object.assign(p, saved);
-    const secs = strong.hp / dps;
-    return {
-      inflated: strong.hp >= BOSS_DEFS[1].hp,          // 抬升仍然存在
-      inflateCap: strong.hp <= Math.round(BOSS_DEFS[1].hp * 1.5),   // 但抬升有上限
-      capped: secs <= BOSS_CAP_FIGHT_SECONDS + 0.5,
-      meltSecs: secs,                                   // 超强 build 的真实秒数
-      barTracks: strong.maxHpRef === strong.hp,
-      tutorialUntouched: tut.hp === BOSS_DEFS[0].hp,
-      hp: strong.hp, dps, secs, base: BOSS_DEFS[1].hp,
+    G.player = makePlayer();
+    const measure = () => {
+      const b = makeBoss(bossDefForFloor(2), 480, 260);
+      return { hp: b.hp, secs: b.hp / estimatePlayerDPS(G.player), bar: b.maxHpRef };
     };
+    const plain = measure();
+    applyItemToPlayer(G.player, ITEM_BY_ID.hot_pepper);
+    const pepper = measure();
+    Object.assign(G.player, { damage: 60, fireDelay: 0.1, multishot: 4 });
+    const strong = measure();
+    G.player = original; G.floorNum = num;
+    return { plain, pepper, strong };
   });
-  ok('叠满输出时 Boss 血量仍被抬升，但不超过血表 ×1.5',
-    bossHpCap.inflated && bossHpCap.inflateCap,
-    bossHpCap.hp + ' vs base ' + bossHpCap.base);
-  ok('远超抬升上限的 build 拿到真正的速杀（1 秒内结束）',
-    bossHpCap.meltSecs < 1, bossHpCap.meltSecs.toFixed(2) + 's');
-  ok('Boss 血量不超过 55s 玩家站桩输出上限', bossHpCap.capped,
-    bossHpCap.hp + ' vs 55s×' + bossHpCap.dps);
-  ok('血条基准跟随最终血量', bossHpCap.barTracks);
-  ok('第 1 层 Boss 不受血量窗口影响', bossHpCap.tutorialUntouched);
+  ok('第二层裸装、辣椒和强装都为 420 血，血条基准正确',
+    Object.values(bossHpCap).every(b => b.hp === 420 && b.bar === 420));
+  near('第二层裸装理论耗时 50.4 秒', bossHpCap.plain.secs, 50.4, 0.01);
+  near('第二层辣椒理论耗时 34.6 秒', bossHpCap.pepper.secs, 34.6, 0.02);
+  ok('第二层满配允许一秒内速杀', bossHpCap.strong.secs < 1);
 
   // ------------------------------------- 弹幕完整性：字段齐备 + 真的能打到人
   // 踩过的坑：bossShotFrom 的字段被写坏后 r 变成 undefined，命中判定

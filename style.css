@@ -35,6 +35,9 @@ canvas {
   --corner:clamp(30px, 9svh, 42px);
 }
 #touch-ui.hidden { display:none; }
+/* 保留角落按钮的测量尺寸，菜单、信纸、暂停和结算完全让出触摸区域。 */
+#touch-ui.inactive { visibility:hidden; }
+#touch-ui.inactive * { pointer-events:none; }
 #stick-zone {
   position:absolute; left:0; bottom:0; width:45%; height:60%;
   pointer-events:auto;
@@ -49,7 +52,7 @@ canvas {
 }
 #stick-base {
   position:absolute;
-  left:calc(var(--ctl) * .8);
+  left:calc(var(--ctl) * .8 + env(safe-area-inset-left, 0px));
   bottom:calc(var(--ctl) * 1.1 + env(safe-area-inset-bottom, 0px));
   width:var(--stick); height:var(--stick); border-radius:50%;
 }
@@ -166,6 +169,25 @@ body.rot90 canvas {
   width:min(100svh, calc(100vw * 5 / 3));
   height:min(100vw, calc(100svh * 3 / 5));
 }
+/* 画布和点按共用安全区内的实际边界，避免刘海遮住血量或小地图。 */
+body.touch #wrap {
+  --screen-h:100vh;
+  --safe-h:calc(var(--screen-h) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  padding:env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+@supports (height:100svh) {
+  body.touch #wrap { --screen-h:100svh; }
+}
+body.touch.rot90 #wrap {
+  --safe-h:calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  padding:env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+          env(safe-area-inset-left, 0px) env(safe-area-inset-top, 0px);
+}
+body.touch #game {
+  width:min(100%, calc(var(--safe-h) * 5 / 3));
+  height:auto;
+}
 /* #touch-ui is position:fixed, but a transformed ancestor becomes its
    containing block, so it rotates along with #wrap; only its lengths need
    swapping (control size follows the screen's short edge = vw in portrait) */
@@ -200,6 +222,19 @@ body.rot90 #touch-ui {
 body.rot90 #top-pad {
   left:calc(10px + env(safe-area-inset-top, 0px));
   top:calc(8px + env(safe-area-inset-right, 0px));
+}
+
+body.rot90 #stick-base {
+  left:calc(var(--ctl) * .8 + env(safe-area-inset-top, 0px));
+  bottom:calc(var(--ctl) * 1.1 + env(safe-area-inset-left, 0px));
+}
+body.rot90 #fire-pad {
+  right:calc(var(--ctl) * .6 + env(safe-area-inset-bottom, 0px));
+  bottom:calc(var(--ctl) * .8 + env(safe-area-inset-left, 0px));
+}
+body.rot90 #action-pad {
+  right:calc(var(--ctl) * 3.9 + env(safe-area-inset-bottom, 0px));
+  bottom:calc(var(--ctl) * 1.1 + env(safe-area-inset-left, 0px));
 }
 
 /* 读屏专用：canvas 里的 HUD 对辅助技术完全不可见，状态播报走这个隐藏节点 */

@@ -7,7 +7,7 @@
 // in the dungeon like anything else.
 
 // ---------------- character ring ----------------
-const MENU_RING = { cy: 306, rx: 210, ry: 42 };
+const MENU_RING = { cy: 247, rx: 210, ry: 42 };
 
 // ring slot of character i: angle 0 faces the camera; menuRot eases toward
 // menuRotT so a new pick walks around the ring instead of teleporting
@@ -31,7 +31,7 @@ function menuCodexHit(cx, cy) {
 // Sits top-right on the title screen: ↑↓ on desktop, a tap on touch. The
 // choice persists in the meta save (js/meta.js) and every preset only scales
 // multipliers, so a seed still builds the same dungeon at any difficulty.
-const MENU_DIFF_RECT = { x: W - 250, y: 20, w: 226, h: 40 };
+const MENU_DIFF_RECT = { x: W - 250, y: 20, w: 226, h: 54 };
 function menuDiffHit(cx, cy) {
   const r = MENU_DIFF_RECT;
   return !G.unlockPanel && cx > r.x && cx < r.x + r.w && cy > r.y && cy < r.y + r.h;
@@ -153,13 +153,14 @@ function renderUnlockPanel() {
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px ' + UI_SERIF;
     ctx.fillStyle = has ? '#f4d03f' : 'rgba(150,138,118,0.85)';
-    ctx.fillText(u.label + (u.kind === 'char' ? '（角色）' : u.kind === 'boss' ? '（隐藏Boss）' : ''), tx, y1);
+    const secret = u.kind === 'boss' && !has;
+    ctx.fillText((secret ? '???' : u.label) + (u.kind === 'char' ? '（角色）' : u.kind === 'boss' ? '（隐藏Boss）' : ''), tx, y1);
     ctx.font = '12px ' + UI_SANS;
     ctx.fillStyle = has ? 'rgba(216,204,176,0.9)' : 'rgba(140,128,110,0.7)';
     const info = u.kind === 'item' ? (ITEM_BY_ID[u.id] || {}).desc
       : u.kind === 'char' ? (CHAR_DEFS.find(ch => ch.unlock === u.id) || {}).desc
         : u.desc;
-    ctx.fillText(info || '', tx, y2);
+    ctx.fillText(secret ? '一封尚未拆开的信' : (info || ''), tx, y2);
     ctx.fillStyle = has ? 'rgba(160,200,130,0.9)' : 'rgba(150,138,118,0.8)';
     // 隐藏 Boss 的解锁条件在首次通关前保密——「每位 dodo / MEGA dodo」直接剧透终局
     const how = u.kind === 'boss' && !has && META.totals.wins < 1 ? '???' : u.how;
@@ -174,7 +175,7 @@ function renderUnlockPanel() {
   ctx.textAlign = 'center';
   ctx.font = 'bold 17px ' + UI_SERIF;
   ctx.fillStyle = Math.sin(performance.now() / 190) > -0.2 ? '#efe6d2' : 'rgba(239,230,210,0.35)';
-  ctx.fillText(IS_TOUCH ? '点击屏幕关闭　·　也可再点左上角的图鉴按钮'
+  ctx.fillText(IS_TOUCH ? '点击屏幕关闭'
     : '按 I 或 Esc 关闭　·　点击屏幕也可关闭', W / 2, H - 24);
   ctx.restore();
   UIK = keepK;

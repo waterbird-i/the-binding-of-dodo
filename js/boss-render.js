@@ -13,19 +13,19 @@ function drawBossByDef(g, e) {
   }
   if (marks.length) {
     g.save();
-    g.setLineDash([9, 7]);
     // dumate 的预警圈同样用本体蓝，其余 Boss 保持警戒红
     g.strokeStyle = e.def.dumate ? 'rgba(126,140,242,0.9)' : 'rgba(201,35,26,0.85)';
     g.lineWidth = 3.5;
     for (const m of marks) {
-      const mr = m.r != null ? m.r : e.r + 30;
-      g.beginPath(); g.ellipse(m.x, m.y, mr, mr * 0.6, 0, 0, TAU); g.stroke();
+      g.setLineDash(m.locked ? [] : [9, 7]);
+      g.beginPath(); g.arc(m.x, m.y, m.r, 0, TAU); g.stroke();
     }
     g.setLineDash([]);
     g.restore();
   }
   if (e.aimLine != null) {
     g.save();
+    if (e.atk === 'laser') drawLaserLane(g, e.x, e.y, e.aimLine, 900, e.data.beamWidth, false);
     g.setLineDash([14, 10]);
     g.strokeStyle = 'rgba(168,92,235,0.75)';
     g.lineWidth = 4;
@@ -41,6 +41,9 @@ function drawBossByDef(g, e) {
   g.save();
   g.globalAlpha = clamp(e.fade == null ? 1 : e.fade, 0, 1);
   g.translate(e.x, e.y);
+  // 受击缩放只作用在本体，地面的预警保持世界坐标。
+  const pop = 1 + 0.07 * clamp((e.hitPop || 0) / 0.12, 0, 1);
+  g.scale(pop, pop);
   // shadow shrinks as it rises
   const shScale = 1 - clamp(air / 260, 0, 0.78);
   g.fillStyle = 'rgba(0,0,0,0.35)';

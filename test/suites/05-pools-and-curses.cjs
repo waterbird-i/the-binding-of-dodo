@@ -95,12 +95,15 @@ module.exports = async ({ page, context, consoleErrors }) => {
     const ped = tr.pedestals[0];
     p.x = ped.x; p.y = ped.y;
     updatePlay(1 / 60);
+    out.preview = !ped.taken && !p.itemsTaken.length && !!roomAction();
+    confirmRoomAction();
     out.took = ped.taken === true && p.itemsTaken.includes(ped.def.id);
     out.otherGone = tr.pedestals[1].taken === true;
     out.onlyOne = p.itemsTaken.length === 1;
     return out;
   });
   ok('二选一房出现且摆两件', choiceInfo.skip || choiceInfo.two, JSON.stringify(choiceInfo));
+  ok('未确认不拾取', choiceInfo.preview);
   ok('拿走一件 另一件化为尘土', choiceInfo.skip || (choiceInfo.took && choiceInfo.otherGone && choiceInfo.onlyOne));
 
   section('恶魔交易');
@@ -131,16 +134,19 @@ module.exports = async ({ page, context, consoleErrors }) => {
     const d1 = deals[0];
     p.x = d1.x; p.y = d1.y;
     updatePlay(1 / 60);
+    confirmRoomAction();
     out.refused = !d1.taken;
     // pay with heart containers
     p.maxHp = 6; p.hp = 6; d1.denyT = 0;
     updatePlay(1 / 60);
+    confirmRoomAction();
     out.paidHearts = d1.taken === true && p.itemsTaken.includes(d1.def.id) && p.maxHp <= 4;
     // containers at the floor -> 3 soul hearts settle the bill
     const d2 = deals[1];
     p.maxHp = 2; p.hp = 2; p.soulHp = 8;
     p.x = d2.x; p.y = d2.y;
     updatePlay(1 / 60);
+    confirmRoomAction();
     out.paidSouls = d2.taken === true && p.soulHp === 2;
     return out;
   });
