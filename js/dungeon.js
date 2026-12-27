@@ -304,7 +304,7 @@ function generateFloor(depth, hard) {
   for (const room of rooms) populateRocks(room, depth, hard);
 
   start.visited = true;
-  return { rooms, start, depth, hard: !!hard, name: FLOOR_NAMES[depth - 1] || 'BASEMENT' };
+  return { rooms, start, depth, hard: !!hard, name: FLOOR_NAMES[depth - 1] || FLOOR_NAMES[0] };
 }
 
 // attach a new special room to an already-generated floor in a free cell
@@ -497,15 +497,8 @@ function drawMinimap(g, floor, current) {
   // The whole minimap is a click target (it opens the floor map) and there was no
   // way to tell: it now lights up under the pointer, hint line included.
   const hot = G.hover.kind === 'map';
-  if (!hot && floor.depth === 1 && G.player) g.globalAlpha = Tidebook.mapOpacity(b);
-  g.fillStyle = hot ? 'rgba(24,18,12,0.8)' : 'rgba(10,8,6,0.55)';
-  if (floor.depth === 1) Tidebook.inkMap(g,b,hot);
-  else g.fillRect(b.x, b.y, b.w, b.h);
-  if (hot && floor.depth !== 1) {
-    g.strokeStyle = 'rgba(244,208,63,0.7)';
-    g.lineWidth = 2;
-    g.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
-  }
+  if (!hot && G.player) g.globalAlpha = Tidebook.mapOpacity(b);
+  Tidebook.inkMap(g,b,hot);
   for (const r of known) {
     const rx = r.gx - current.gx, ry = r.gy - current.gy;
     if (Math.abs(rx) > 2 || Math.abs(ry) > 2) continue;
@@ -518,7 +511,7 @@ function drawMinimap(g, floor, current) {
   // hint under the map
   g.font = '11px ' + UI_SANS;
   g.textAlign = 'center';
-  g.fillStyle = hot ? 'rgba(244,208,63,0.9)' : (floor.depth === 1 ? '#f8e9c8' : 'rgba(216,204,176,0.4)');
+  g.fillStyle = hot ? 'rgba(244,208,63,0.9)' : '#f8e9c8';
   g.fillText(IS_TOUCH ? '点这里看全图' : 'Tab 全图', b.ox, b.oy + (MINI_H / 2) * s + 16);
   g.restore();
 }
@@ -537,12 +530,12 @@ function drawFullMap(g, floor, current) {
   const gh = (maxY - minY + 1) * (cell + gap) - gap;
   const px = W / 2 - gw / 2, py = H / 2 - gh / 2 + 10;
   g.save();
-  g.fillStyle = 'rgba(6,4,3,0.82)';
+  g.fillStyle = 'rgba(16,34,46,0.90)';
   g.fillRect(0, 0, W, H);
   g.textAlign = 'center';
   g.font = 'bold 24px ' + UI_SERIF;
   g.fillStyle = '#e8dcc0';
-  g.fillText('本 层 地 图', W / 2, py - 46);
+  g.fillText(FLOOR_NAMES[floor.depth - 1] + '　·　投递路线', W / 2, py - 46);
   g.font = '13px ' + UI_SANS;
   g.fillStyle = 'rgba(216,204,176,0.55)';
   g.fillText(G.mapSource === 'tab' ? '松开 Tab 继续' : '点击任意处继续', W / 2, py + gh + 34);

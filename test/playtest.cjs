@@ -25,6 +25,8 @@ const SUITES = [
   require('./suites/11-ui-polish.cjs'),
   require('./suites/12-revision.cjs'),
   require('./suites/13-checkpoints.cjs'),
+  require('./suites/14-input.cjs'),
+  require('./suites/15-fold.cjs'),
 ];
 
 async function main() {

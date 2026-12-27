@@ -125,6 +125,60 @@ function drawHUDHearts(g, hp, maxHp, soulHp = 0) {
   }
 }
 
+// The local +x axis follows the incoming shot. Keep the ink at the near edge
+// of the target and fan it back out, leaving the face and telegraphs readable.
+function drawInkImpact(g, e) {
+  const hit = e.impact;
+  if ((!hit.x && !hit.y) || e.fade === 0) return;
+  const { pose, path } = Sketch;
+  const life = clamp(e.hitPop / 0.12, 0, 1);
+  const spread = 1 - life * life;
+  const cream = '#fff9dc';
+  pose(g, e.x, e.y - (e.z || 0), Math.atan2(hit.y, hit.x));
+  g.globalAlpha *= Math.min(1, life * 2.4) * (e.fade ?? 1);
+  g.translate(-e.r - 2, 0);
+  const size = clamp(0.6 + e.r * 0.02, 0.8, 1.24);
+  g.scale(size, size);
+  if (hit.reply) {
+    // The seal lands first, then two paper corners peel away.
+    const stamp = 1.14 - spread * 0.29;
+    pose(g, 1, 0, -0.21);
+    g.scale(stamp, stamp);
+    path(g, 'M-9 -7L9 -6L8 7L-9 6Z', '#9ce3e5', 2.5, '#143452');
+    path(g, 'M-8 -6L0 1L8 -5Z', cream, 1.6, '#143452');
+    path(g, 'M-7 5L-3 1M7 5L3 1', null, 1.6, '#143452');
+    g.restore();
+    pose(g, -4 - spread * 8, -5 - spread * 9, -spread);
+    path(g, 'M-6 -3L3 0L-2 4Z', cream, 1.6);
+    g.restore();
+    pose(g, -5 - spread * 10, 5 + spread * 6, 0.7 * spread);
+    path(g, 'M-4 2L4 -3L2 4Z', '#59c3c7', 1.5);
+    g.restore();
+  } else if (hit.crit) {
+    // A four-point print and a pair of detached rays echo the gold shot.
+    pose(g, 0, 0, -0.2 + spread * 0.32);
+    const radius = 0.72 + 0.5 * spread;
+    g.scale(radius, radius);
+    path(g, 'M-15 0L-4 -4L0 -14L3 -4L12 -1L3 3L-1 14L-4 4Z', '#ffbd35', 2.2);
+    path(g, 'M-9 0L-2 -2L0 -8L1 -2L7 0L1 1L-1 8L-2 2Z', cream);
+    g.restore();
+    const gap = 6 + 7 * spread;
+    pose(g, -gap, -gap);
+    path(g, 'M-6 -5L1 -3L3 3L-3 1Z', cream, 1.7);
+    g.restore();
+    pose(g, -gap, gap);
+    path(g, 'M-6 5L-1 -2L3 -2L2 2Z', '#ffbd35', 1.7);
+    g.restore();
+  } else {
+    g.translate(-5 * spread, 0);
+    const marks = 'M-12 -9L-3 -3M-14 0L-5 1M-8 9L-3 5';
+    path(g, marks, null, 4);
+    path(g, marks, null, 1.9, cream);
+    path(g, 'M-2 -4L4 -1L1 4L-3 2Z', '#92e8db', 1.6);
+  }
+  g.restore();
+}
+
 // Slowed / frozen enemies had no persistent tell at all — the only feedback was a
 // one-off splash when the item landed, and after that a crawling enemy looked
 // exactly like a healthy one. A pale frost ring at the feet says why it is slow,

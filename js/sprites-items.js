@@ -1,223 +1,178 @@
 'use strict';
-// ================= PICKUPS & ITEMS =================
+// Dodo 镇邮局。轮廓、阴影和纸面分开印，所有 Path2D 只使用固定笔画。
+const POST_INK = {
+  ink: '#231f2b', blue: '#294450', sea: '#3e8281', paper: '#fff3cf', gold: '#f6b742',
+  red: '#dd4933', sky: '#90d8df', rust: '#9f4130',
+};
+
 function drawHeartShape(g, x, y, s, fill, outline) {
-  g.save();
-  g.translate(x, y);
+  const {pose, path} = Sketch;
+  pose(g, x, y);
   g.scale(s / 20, s / 20);
-  g.beginPath();
-  g.moveTo(0, 6);
-  g.bezierCurveTo(-2, 0, -10, -4, -10, -10);
-  g.bezierCurveTo(-10, -16, -3, -17, 0, -11);
-  g.bezierCurveTo(3, -17, 10, -16, 10, -10);
-  g.bezierCurveTo(10, -4, 2, 0, 0, 6);
-  g.bezierCurveTo(0, 8, 0, 10, 0, 12);
-  g.lineTo(0, 12);
-  g.closePath();
-  // simpler: classic heart
-  g.beginPath();
-  g.moveTo(0, 12);
-  g.bezierCurveTo(-12, 2, -12, -8, -6, -10);
-  g.bezierCurveTo(-2, -12, 0, -8, 0, -6);
-  g.bezierCurveTo(0, -8, 2, -12, 6, -10);
-  g.bezierCurveTo(12, -8, 12, 2, 0, 12);
-  g.closePath();
-  if (fill) { g.fillStyle = fill; g.fill(); }
-  if (outline) { g.strokeStyle = outline; g.lineWidth = 3; g.stroke(); }
+  path(g, 'M0 12Q-12 2 -10 -6Q-7 -15 0 -7Q8 -15 10 -5Q11 2 0 12Z',
+    fill, outline ? 2.7 : 0, outline);
+  if (fill && s > 8) {
+    path(g, 'M-1 9Q5 0 9 -3Q8 3 0 10Z', '#21183752');
+    path(g, 'M-7 -3Q-7 -7 -4 -7', null, 2, '#fff8dec2');
+  }
   g.restore();
+}
+
+// The same embossed pennant appears on the shop tickets and loose change.
+function drawPostCoin(g, x, y, scale) {
+  const {pose, path, dot} = Sketch;
+  const {gold, paper, rust} = POST_INK;
+  pose(g, x, y, -0.16);
+  g.scale(scale, scale);
+  dot(g,0,0,11.2,11.6);
+  dot(g,0,0,9.1,9.4,rust);
+  dot(g,0,-1.2,9,8.5,gold);
+  path(g,'M-7 -3Q-5 -9 2 -8M5 5L7 3',null,1.7,paper);
+  path(g,'M-4 -4L5 -2L-1 1L-3 5Z',rust,1.4);
+  path(g,'M-3 -3L3 -2L-1 0Z',paper);
+  g.restore();
+}
+
+function drawPostCell(g, color) {
+  const {path} = Sketch;
+  path(g,'M-3 -8V-13H3L4 -8Z','#b0b697',2);
+  path(g,'M-7 -9L7 -10L8 10L-7 11Z',color,2.5);
+  path(g,'M-6 -6L-6 -8L6 -9L6 -6Z','#f9d67c');
+  path(g,'M2 -6L-5 3L-1 3L-2 9L5 -1H1Z','#ffdf48',1.25);
+}
+
+// An unopened ink bottle has a red wick. A burning one gains a white fuse star.
+function drawInkBomb(g, burn, t, blink, color) {
+  const {path, dot, pose} = Sketch;
+  const {paper, gold, red, blue} = POST_INK;
+  const lit = burn != null;
+  const x = lit ? 4 + 5 * burn : 7;
+  const y = lit ? -14 - 6 * burn : -16;
+  g.beginPath(); g.moveTo(1,-9); g.quadraticCurveTo(x + 4,-11,x,y);
+  g.lineWidth = 4; g.strokeStyle = '#241f2a'; g.stroke();
+  g.lineWidth = 1.8; g.strokeStyle = gold; g.stroke();
+  path(g,'M-3 -7L-2 -12L6 -11L5 -6Z',gold,2);
+  const body = 'M-3 -8Q6 -10 10 -3Q16 10 3 13Q-10 15 -12 5Q-13 -4 -3 -8Z';
+  path(g,body,paper,4,paper);
+  path(g,body,blink ? red : color || blue,2.7);
+  path(g,'M-8 0Q-7 -4 -3 -4',null,2.3,paper);
+  path(g,'M-4 9L-1 11M0 8L3 10M4 7L6 8',null,1,'#fcdb9588');
+  if (lit) {
+    path(g,'M1 -5L4 -4L2 3H0Z',paper);
+    dot(g,1,5.5,1.55,1.55,paper);
+    pose(g,x,y,t * 4);
+    const pulse = 1 + 0.18 * Math.cos(t * 41);
+    g.scale(pulse,pulse);
+    path(g,'M0 -8L2 -2L7 0L2 2L0 7L-2 2L-7 0L-2 -2Z',gold,1.7,red);
+    dot(g,0,0,2.7,2.7,paper);
+    g.restore();
+  } else dot(g,x,y,2.5,2.5,red);
 }
 
 function drawPickup(g, p) {
+  const {pose, path, shadow, dot} = Sketch;
+  const {ink, paper, sea, red, gold} = POST_INK;
   const bob = Math.sin(p.anim * 4) * 2;
-  g.save();
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.beginPath(); g.ellipse(p.x, p.y + 12, 10, 4, 0, 0, TAU); g.fill();
-  g.translate(0, bob);
-  if (p.kind === 'heart') {
-    drawHeartShape(g, p.x, p.y, 13, '#c9231a', PAL.outline);
-  } else if (p.kind === 'halfheart') {
-    drawHeartShape(g, p.x, p.y, 9, '#c9231a', PAL.outline);
-  } else if (p.kind === 'soulheart') {
-    // soul heart: cold blue with a ghostly shimmer
-    g.save();
-    g.globalAlpha = 0.35 + 0.2 * Math.sin(p.anim * 3);
-    g.fillStyle = '#9db6e8';
-    g.beginPath(); g.arc(p.x, p.y - 1, 15, 0, TAU); g.fill();
-    g.restore();
-    drawHeartShape(g, p.x, p.y, 13, '#9db6e8', PAL.outline);
-    g.fillStyle = 'rgba(255,255,255,0.55)';
-    g.beginPath(); g.arc(p.x - 4, p.y - 5, 2.2, 0, TAU); g.fill();
-  } else if (p.kind === 'coin') {
-    g.fillStyle = '#e7b93c';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 3;
-    g.beginPath(); g.arc(p.x, p.y, 9, 0, TAU); g.fill(); g.stroke();
-    g.fillStyle = '#9c7418';
-    g.font = 'bold 11px ' + UI_SANS;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('¢', p.x, p.y + 1);
-  } else if (p.kind === 'chest') {
-    g.save();
-    g.translate(p.x, p.y);
-    g.fillStyle = '#8a5a2b';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 3.5;
-    // base
-    g.beginPath();
-    g.rect(-16, -6, 32, 16);
-    g.fill(); g.stroke();
-    // lid
-    g.fillStyle = '#a3702f';
-    g.beginPath();
-    g.moveTo(-16, -6);
-    g.quadraticCurveTo(0, -20, 16, -6);
-    g.closePath();
-    g.fill(); g.stroke();
-    // lock
-    g.fillStyle = '#e7b93c';
-    g.beginPath(); g.rect(-4, -8, 8, 8); g.fill(); g.stroke();
-    g.restore();
-  } else if (p.kind === 'bomb') {
-    g.save();
-    g.translate(p.x, p.y);
-    g.fillStyle = '#232019';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 3;
-    g.beginPath(); g.arc(0, 2, 10, 0, TAU); g.fill(); g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.18)';
-    g.beginPath(); g.arc(-3.5, -1.5, 3.5, 0, TAU); g.fill();
-    // fuse
-    g.strokeStyle = '#c9a437';
-    g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(3, -6); g.quadraticCurveTo(8, -13, 4, -16); g.stroke();
-    g.fillStyle = '#e8452f';
-    g.beginPath(); g.arc(4, -16, 2, 0, TAU); g.fill();
-    g.restore();
-  } else if (p.kind === 'battery') {
-    g.save();
-    g.translate(p.x, p.y);
-    g.fillStyle = '#e7c93c';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 3;
-    g.beginPath(); g.rect(-6, -8, 12, 18); g.fill(); g.stroke();
-    g.fillStyle = '#9c7418';
-    g.beginPath(); g.rect(-3, -11, 6, 3.5); g.fill(); g.stroke();
-    // lightning mark
-    g.fillStyle = '#17110c';
-    g.beginPath();
-    g.moveTo(1.5, -5); g.lineTo(-2.5, 1); g.lineTo(0, 1); g.lineTo(-1.5, 7); g.lineTo(2.5, 0.5); g.lineTo(0, 0.5);
-    g.closePath(); g.fill();
-    g.restore();
-  } else if (p.kind === 'soulflame') {
-    // 暗黑 dodo's reaped soul: a cold blue flame with a hot white core
-    g.save();
-    g.translate(p.x, p.y);
-    const fl = Math.sin(p.anim * 9) * 1.6;
-    g.fillStyle = '#5d7fd6';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(0, -14 - fl);
-    g.quadraticCurveTo(9, -4, 7, 3);
-    g.quadraticCurveTo(6, 10, 0, 11);
-    g.quadraticCurveTo(-6, 10, -7, 3);
-    g.quadraticCurveTo(-9, -4, 0, -14 - fl);
-    g.closePath(); g.fill(); g.stroke();
-    g.fillStyle = '#cfe0ff';
-    g.beginPath();
-    g.moveTo(0, -6 - fl * 0.5);
-    g.quadraticCurveTo(4, 0, 3, 4);
-    g.quadraticCurveTo(2, 7, 0, 8);
-    g.quadraticCurveTo(-2, 7, -3, 4);
-    g.quadraticCurveTo(-4, 0, 0, -6 - fl * 0.5);
-    g.closePath(); g.fill();
-    g.restore();
+  pose(g,p.x,p.y);
+  shadow(g,0,12,p.kind === 'chest' ? 17 : 10);
+  g.translate(0,bob);
+  switch (p.kind) {
+    case 'heart':
+    case 'halfheart':
+    case 'soulheart': {
+      const soul = p.kind === 'soulheart';
+      if (soul) dot(g,0,0,14+bob,14+bob,'#6bd8ff52');
+      drawHeartShape(g,0,0,18,paper,paper);
+      drawHeartShape(g,0,0,16,soul ? '#76b9eb' : red,ink);
+      if (p.kind === 'halfheart') {
+        path(g,'M0 -5Q6 -12 8 -4Q9 1 0 9L-1 3L2 0L-1 -2Z','#f1dec1',1.6);
+      }
+      if (soul) path(g,'M6 -12L7 -8L11 -7L7 -6L6 -2L5 -6L1 -7L5 -8Z',paper);
+      break;
+    }
+    case 'coin':
+      drawPostCoin(g,0,0,0.98);
+      break;
+    case 'chest':
+      // A travelling mail trunk with brass fittings, a red strap and hanging lock.
+      path(g,'M-16 -5L15 -8L16 9L-14 12Z',sea,2.6);
+      path(g,'M-16 -4Q-17 -14 -9 -14L10 -15Q16 -15 16 -8L16 -5L-16 -1Z','#467176',2.5);
+      path(g,'M-14 -9L-12 -12L-2 -13M-12 2L-11 7M12 0V6',null,1.3,paper);
+      path(g,'M-6 -13L-1 -14L2 10L-3 11Z',red,1.5);
+      path(g,'M-16 -5L16 -8L16 -4L-16 -1ZM-5 -5L4 -6L4 2L-3 4Z',gold,1.7);
+      dot(g,0,-1,1.4,1.7);
+      break;
+    case 'bomb':
+      g.scale(0.79,0.79);
+      drawInkBomb(g,null);
+      break;
+    case 'battery':
+      g.rotate(0.14);
+      drawPostCell(g,sea);
+      break;
+    case 'soulflame':
+      g.scale(1,1 + 0.07*Math.sin(p.anim*9));
+      path(g,'M-2 -16Q7 -9 5 -3L9 -6Q13 11 0 12Q-12 11 -9 0L-6 3Q-1 -3 -2 -16Z','#548ada',2.3);
+      path(g,'M0 -6Q10 6 0 10Q-7 7 0 -6Z','#a4f2ee');
+      dot(g,0,5,2.6,4,paper);
+      break;
   }
   g.restore();
 }
 
-// a placed, ticking bomb — flashes faster as the fuse runs out
 function drawLiveBomb(g, b) {
   const panic = b.t < 0.6;
   const blink = panic && Math.floor(b.t * 12) % 2 === 0;
-  g.save();
-  g.translate(b.x, b.y);
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.beginPath(); g.ellipse(0, 12, 12, 4.5, 0, 0, TAU); g.fill();
-  const puls = 1 + Math.sin(b.anim * (panic ? 22 : 9)) * 0.05;
-  g.scale(puls, puls);
-  g.fillStyle = blink ? '#a3271b' : '#232019';
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 3;
-  g.beginPath(); g.arc(0, 0, 12, 0, TAU); g.fill(); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.18)';
-  g.beginPath(); g.arc(-4, -4, 4, 0, TAU); g.fill();
-  // fuse burns down with remaining time
-  const k = clamp(b.t / b.maxT, 0, 1);
-  g.strokeStyle = '#c9a437';
-  g.lineWidth = 2.5;
-  g.beginPath(); g.moveTo(4, -9); g.quadraticCurveTo(4 + 6 * k, -15 - 4 * k, 2 + 4 * k, -17 - 3 * k); g.stroke();
-  // spark
-  g.fillStyle = chance(0.5) ? '#f0b23c' : '#e8452f';
-  g.beginPath(); g.arc(2 + 4 * k, -17 - 3 * k, 2.5 + rand(1), 0, TAU); g.fill();
+  Sketch.pose(g,b.x,b.y);
+  Sketch.shadow(g,0,12,13);
+  const pulse = 1 + Math.sin(b.anim * (panic ? 22 : 9)) * 0.05;
+  g.scale(pulse,pulse);
+  drawInkBomb(g,clamp(b.t / b.maxT,0,1),b.anim,blink);
   g.restore();
 }
 
-// item pedestal with floating item
 function drawPedestal(g, it) {
-  g.save();
-  g.translate(it.x, it.y);
-  // pedestal stone
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(0, 18, 22, 8, 0, 0, TAU); g.fill();
-  g.fillStyle = '#b0a58d';
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 3.5;
-  g.beginPath();
-  g.moveTo(-18, 14); g.lineTo(-12, 2); g.lineTo(12, 2); g.lineTo(18, 14);
-  g.closePath();
-  g.fill(); g.stroke();
-  g.fillStyle = '#8f846c';
-  g.fillRect(-12, 0, 24, 4);
-  if (!it.taken) {
+  const {path, dot, pose, shadow} = Sketch;
+  const {blue, paper, gold, red} = POST_INK;
+  pose(g,it.x,it.y);
+  shadow(g,0,17,23);
+  // A stack of undelivered envelopes sealed with wax.
+  path(g,'M-18 6L15 3L20 14L-17 18Z','#bd8451',2.5);
+  path(g,'M-18 6L15 3L18 11L-18 14Z',paper,1.8);
+  path(g,'M-13 11L-5 10M5 8L16 7M0 15L14 14',null,1.1,'#76553d');
+  path(g,'M-19 9L-13 -1L14 -2L19 6Z',blue,2.5);
+  path(g,'M-15 1L11 -1L0 6Z',paper);
+  dot(g,0,7,5,4);
+  dot(g,0,7,4,3,it.devilPrice ? '#8e2534' : red);
+  dot(g,-1,6,1.8,0.9,gold,-0.4);
+  if (!it.taken && it.def) {
     const bob = Math.sin(it.anim * 3) * 3;
-    g.save();
-    g.translate(0, -20 + bob);
-    g.scale(1.35, 1.35);
-    drawItemIcon(g, 0, 0, it.def);
-    g.restore();
+    g.translate(0,-21+bob);
+    g.scale(1.19,1.19);
+    drawItemIcon(g,0,0,it.def);
   }
   g.restore();
 }
 
-// shop ware: pedestal (or bare heart) plus a price tag underneath.
-// Price goes red the moment the purse can't cover it.
 function drawShopWare(g, w, coins) {
-  if (w.kind === 'item' || w.kind === 'active') {
-    drawPedestal(g, w);
-  } else if (!w.taken) {
-    // consumables (heart / bomb / battery) reuse the floor pickup sprites
-    drawPickup(g, w);
-  }
+  if (w.kind === 'item' || w.kind === 'active') drawPedestal(g,w);
+  else if (!w.taken) drawPickup(g,w);
   if (w.taken) return;
-  // price tag
-  g.save();
+  const {pose, path} = Sketch;
+  const {paper, ink, blue} = POST_INK;
   const can = coins >= w.price;
-  const ty = w.y + 34;
-  g.fillStyle = '#e7b93c';
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 2;
-  g.beginPath(); g.arc(w.x - 14, ty, 6.5, 0, TAU); g.fill(); g.stroke();
-  g.fillStyle = '#9c7418';
-  g.font = 'bold 9px ' + UI_SANS;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('¢', w.x - 14, ty + 1);
+  pose(g,w.x,w.y+34,-0.04);
   g.font = 'bold 15px ' + UI_SANS;
-  g.textAlign = 'left';
-  g.strokeStyle = 'rgba(12,8,6,0.85)';
-  g.lineWidth = 3;
-  g.strokeText(String(w.price), w.x - 4, ty + 1);
-  g.fillStyle = can ? '#efe6d2' : '#e8452f';
-  g.fillText(String(w.price), w.x - 4, ty + 1);
+  // Give the paper tag enough space for two digits at touch font sizes.
+  const k = Math.max(1,(g.measureText(String(w.price)).width + 4)/24);
+  g.save(); g.scale(k,Math.max(1,UIK*0.87));
+  path(g,'M-26 0L-19 -11L24 -10L22 -5L25 -2L23 2L25 9L-19 11Z',paper,2.1,ink);
+  path(g,'M-4 -7V-5M-4 -2V0M-4 3V6',null,1.2,'#96765a');
+  g.restore();
+  drawPostCoin(g,-14*k,0,0.67);
+  g.fillStyle = can ? blue : '#b8281b';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(w.price),9*k,1);
   g.restore();
 }
 
@@ -242,696 +197,388 @@ function drawItemTooltip(g, t, coins) {
   // anchor: card sits to the upper-left of the object
   const px = clamp(t.x - pw - 18, 8, W - pw - 8);
   const py = clamp(t.y - ph - 26, 8, H - ph - 8);
-  g.fillStyle = 'rgba(12,8,6,0.88)';
-  g.strokeStyle = '#8a7454';
-  g.lineWidth = 2;
-  g.beginPath(); g.rect(px, py, pw, ph); g.fill(); g.stroke();
+  Tidebook.panel(g, px, py, pw, ph);
   g.textAlign = 'left'; g.textBaseline = 'middle';
   g.font = 'bold 16px ' + UI_SANS;
-  g.fillStyle = '#f4d03f';
+  g.fillStyle = '#ffdb78';
   g.fillText(t.name, px + pad, py + ly1);
   g.font = '13px ' + UI_SANS;
-  g.fillStyle = '#d8ccb0';
+  g.fillStyle = '#fff3dc';
   g.fillText(t.desc, px + pad, py + ly2);
   const affordable = t.priceLabel != null ? t.can !== false
     : (t.price == null || coins >= t.price);
-  g.fillStyle = affordable ? '#a8d86a' : '#e8452f';
+  g.fillStyle = affordable ? '#a6e5b3' : '#ff9883';
   g.fillText(action, px + pad, py + ly3);
   g.restore();
 }
 
-// ---- sacrifice room spike bed + devil room statue ----
-// Both are drawn live (not baked) so the spikes can glisten and the statue's
-// candles can flicker.
+// A red wax seal pierced by seven fountain-pen nibs.
 function drawSpikeBed(g, x, y, anim) {
-  g.save();
-  g.translate(x, y);
-  g.fillStyle = 'rgba(0,0,0,0.35)';
-  g.beginPath(); g.ellipse(0, 12, 52, 18, 0, 0, TAU); g.fill();
-  // dried blood ring around the altar
-  g.fillStyle = 'rgba(110,20,12,0.35)';
-  g.beginPath(); g.ellipse(0, 10, 44, 15, 0, 0, TAU); g.fill();
-  for (let i = 0; i < 7; i++) {
-    const sx = -36 + i * 12, sy = (i % 2) * 8 - 2;
-    g.fillStyle = '#b9b2a2';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 2.2;
-    g.beginPath();
-    g.moveTo(sx - 5, sy + 10); g.lineTo(sx, sy - 16); g.lineTo(sx + 5, sy + 10);
-    g.closePath(); g.fill(); g.stroke();
-    // glint crawling along the tips
-    const gl = Math.sin(anim * 2 + i) > 0.86;
-    if (gl) {
-      g.fillStyle = 'rgba(255,255,255,0.8)';
-      g.beginPath(); g.arc(sx, sy - 12, 1.6, 0, TAU); g.fill();
-    }
+  const {pose, shadow, path, dot} = Sketch;
+  const {red, gold, paper, ink, blue} = POST_INK;
+  pose(g,x,y);
+  shadow(g,0,14,52);
+  path(g,'M-45 8Q-54 3 -40 -3L-28 -10L-16 -8Q-2 -18 8 -10L30 -9L33 -3Q49 -5 46 9Q54 15 33 20L15 19Q6 26 -7 21L-30 22L-32 18Q-51 19 -45 8Z','#952b38',2.7);
+  dot(g,0,5,44,14,red);
+  dot(g,0,6,38,10,ink);
+  path(g,'M-39 12L-24 16M-18 17L-12 17M28 16L42 12',null,1.4,'#ff9a62');
+  for (const i of [0,2,4,6,1,3,5]) {
+    pose(g,-36+i*12,(i%2)*7-2,(i-3)*0.065);
+    path(g,'M-6 10L-7 2L0 -17L7 3L5 10Z',paper,2);
+    path(g,'M0 -13L5 3L3 8H0Z','#79a3a7');
+    path(g,'M0 -15V0M-5 6H4', null,1.3,blue);
+    dot(g,0,0,1.7,2);
+    path(g,'M-6 6L5 6L5 10L-6 10Z',gold,1.2);
+    if (Math.sin(anim*2+i) > 0.86)
+      path(g,'M0 -23L1 -17L5 -16L1 -15L0 -10L-1 -15L-5 -16L-1 -17Z','#ffffe3');
+    g.restore();
   }
+  drawHeartShape(g,0,19,11,gold,ink);
   g.restore();
 }
 
+// A horned postmaster in an oilskin cape guards an envelope with a broken seal.
 function drawDevilStatue(g, x, y, anim) {
-  g.save();
-  g.translate(x, y);
-  g.fillStyle = 'rgba(0,0,0,0.4)';
-  g.beginPath(); g.ellipse(0, 34, 46, 14, 0, 0, TAU); g.fill();
-  // hooded black figure
-  g.fillStyle = '#17090b';
-  g.strokeStyle = '#050203';
-  g.lineWidth = 3;
-  g.beginPath();
-  g.moveTo(-30, 32);
-  g.quadraticCurveTo(-34, -12, -12, -34);
-  g.quadraticCurveTo(0, -42, 12, -34);
-  g.quadraticCurveTo(34, -12, 30, 32);
-  g.closePath(); g.fill(); g.stroke();
-  // horns
-  g.fillStyle = '#2b1210';
-  for (const s of [-1, 1]) {
-    g.beginPath();
-    g.moveTo(s * 8, -34);
-    g.quadraticCurveTo(s * 22, -46, s * 18, -60);
-    g.quadraticCurveTo(s * 14, -46, s * 3, -38);
-    g.closePath(); g.fill();
+  const {pose, shadow, path, dot} = Sketch;
+  const {paper, ink, gold, red, blue, rust} = POST_INK;
+  pose(g,x,y);
+  shadow(g,0,34,53);
+  path(g,'M-36 28L-27 20H28L37 33L30 40L-34 39Z',rust,3);
+  path(g,'M-31 33L31 34M-29 36L-15 36',null,1.6,gold);
+  for (const s of [-1,1]) {
+    pose(g,0,0); g.scale(s,1);
+    path(g,'M7 -26Q28 -33 25 -58Q20 -42 1 -40Z',paper,2.7);
+    path(g,'M15 -32L12 -41M19 -37L17 -44M21 -43L20 -46',null,1.3,rust);
+    path(g,'M9 -5L42 -19L38 -7L32 -3L39 -4L32 6L21 14Z',rust,2.4);
+    path(g,'M39 -14L23 -4M33 0L24 5',null,1.5,gold);
+    pose(g,52,25,s*0.06);
+    path(g,'M-8 6L-5 2L-4 -17L5 -17L5 2L9 6Z',paper,2.2);
+    path(g,'M-5 -16Q0 -22 6 -16L5 -8L2 -13L-1 -6L-3 -12L-5 -13Z',red,1.3);
+    g.translate(0,-19);
+    g.scale(1,1 + Math.sin(anim*8+s)*0.18);
+    dot(g,0,-5,11,14,'#ee6a272e');
+    path(g,'M0 1Q-8 -1 1 -14Q1 -9 4 -7Q8 0 0 1Z',gold,1.2,rust);
+    dot(g,0,-3,2.3,4,paper);
+    g.restore(); g.restore();
   }
-  // burning red eyes
-  const flick = 0.7 + 0.3 * Math.sin(anim * 7);
-  g.fillStyle = 'rgba(232,69,47,' + flick + ')';
-  g.beginPath(); g.arc(-8, -22, 3.2, 0, TAU); g.arc(8, -22, 3.2, 0, TAU); g.fill();
-  // candles flanking the statue
-  for (const s of [-1, 1]) {
-    const cx = s * 52;
-    g.fillStyle = '#d8ccb0';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 2;
-    g.beginPath(); g.rect(cx - 4, 8, 8, 22); g.fill(); g.stroke();
-    const fl = 1 + Math.sin(anim * 9 + s) * 0.25;
-    g.fillStyle = 'rgba(240,178,60,0.9)';
-    g.beginPath(); g.ellipse(cx, 2 - 3 * fl, 3, 5.5 * fl, 0, 0, TAU); g.fill();
-    g.fillStyle = 'rgba(255,240,180,0.9)';
-    g.beginPath(); g.ellipse(cx, 3 - 2 * fl, 1.4, 2.6 * fl, 0, 0, TAU); g.fill();
-  }
+  path(g,'M-31 29L-23 -7L-14 -28L14 -27L23 -9L32 29L13 33L0 29L-16 33Z',blue,3);
+  path(g,'M-23 -11L-9 22L-2 8L0 22L19 -15L9 0L-11 -1Z',ink);
+  path(g,'M-19 -11L-13 5L0 18L14 4L20 -12Z',red,2);
+  path(g,'M-22 -16L-16 -31Q2 -46 19 -29L21 -16L13 -6L-1 1L-14 -6Z',ink,2.1);
+  path(g,'M-23 -23L-26 -33L-4 -42L21 -38L24 -30L19 -24Z',blue,2.5);
+  path(g,'M-23 -24L23 -29Q10 -18 -23 -20Z',red,2);
+  path(g,'M-7 -35L5 -36L6 -29L-6 -28ZM-6 -35L0 -31L5 -36',gold,1.3);
+  path(g,'M-13 -16L-3 -13Q-11 -6 -13 -16ZM13 -16L3 -13Q11 -6 13 -16Z',Math.sin(anim*5)>0.52 ? gold : '#ff5737');
+  path(g,'M-4 -11L4 -11L0 -4Z',gold,1);
+  path(g,'M-20 9L18 6L19 25L-19 27Z',paper,2.4);
+  path(g,'M-18 25L-7 16M17 23L5 15M-19 10L0 19L17 7',null,1.8,rust);
+  dot(g,0,18,6,5.5);
+  dot(g,0,18,5,4.6,red);
+  path(g,'M1 13L-2 18H2L-1 23',null,1.4,ink);
+  path(g,'M-23 8L-15 12L-21 17L-25 16ZM25 5L15 11L21 15L25 13Z',paper,2);
   g.restore();
 }
 
-// small icon representing an item (used on pedestal & HUD toast)
-// def.tint recolors shared shapes, keeping all 55 items readable apart
+// Keep the perforated edge and the two-colour print inside the pause grid's
+// 38-unit spacing. The miniature postmark sits behind the vignette.
+const STAMP_EDGE = 'M-17 -17h4q2 4 4 0h4q2 4 4 0h4q2 4 4 0h4q2 4 4 0h2' +
+  'v4q-4 2 0 4v4q-4 2 0 4v4q-4 2 0 4v4q-4 2 0 4v2' +
+  'h-4q-2 -4 -4 0h-4q-2 -4 -4 0h-4q-2 -4 -4 0h-4q-2 -4 -4 0h-2' +
+  'v-4q4 -2 0 -4v-4q4 -2 0 -4v-4q4 -2 0 -4v-4q4 -2 0 -4Z';
+
 function drawItemIcon(g, x, y, def) {
-  const tint = def.tint;
-  g.save();
-  g.translate(x, y);
-  g.lineCap = 'round';
-  g.strokeStyle = PAL.outline;
+  const {pose, path, dot} = Sketch;
+  const {ink, paper, gold, red, sea, blue, sky, rust} = POST_INK;
+  const {tint, id} = def;
+  const frame = def.active ? rust : sea;
+  pose(g,x,y,def.active ? 0.045 : -0.04);
+  path(g,STAMP_EDGE,paper,1.65);
+  path(g,'M-13 -13L13 -13L13 13L-13 13Z',def.active ? '#f4bc89' : '#b7d9c3',1.35,frame);
+  path(g,'M-12 -3L-3 -12M-12 -7L-7 -12M-12 -11L-11 -12M5 12L12 5M9 12L12 9',null,1,frame);
+  dot(g,0,0,11.7,12.2,'#fff5d4');
+  path(g,'M-13 8Q-10 6 -6 8T2 8M-13 11Q-10 9 -6 11T2 11',null,1.1,frame);
+  path(g,'M7 -13L13 -13L13 -6Z',def.active ? blue : red);
+  g.scale(0.88,0.88);
   switch (def.icon) {
-    case 'onion': // tears up
-      g.fillStyle = '#d9c8e8';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, 2, 11, 12, 0, 0, TAU); g.fill(); g.stroke();
-      g.beginPath(); g.moveTo(0, -10); g.quadraticCurveTo(3, -16, 0, -19); g.stroke();
-      g.fillStyle = 'rgba(120,90,150,0.5)';
-      g.beginPath(); g.ellipse(-3, 3, 3, 8, 0.2, 0, TAU); g.fill();
+    case 'onion':
+      path(g,'M-1 -12Q-4 -4 -10 -2Q-14 9 -3 11H5Q16 7 10 -4L3 -9L3 -14Z','#e6b5d8',2.5);
+      path(g,'M-2 -8Q-11 2 -4 8M1 -7Q8 4 3 9M0 -9L-4 -13',null,1.8,'#825370');
+      dot(g,-6,0,1.8,2.5,paper);
       break;
-    case 'pepper': // damage up
-      g.fillStyle = '#c92f1f';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-3, -8);
-      g.quadraticCurveTo(-12, -2, -8, 8);
-      g.quadraticCurveTo(-4, 14, 2, 12);
-      g.quadraticCurveTo(10, 8, 6, -6);
-      g.closePath(); g.fill(); g.stroke();
-      g.strokeStyle = '#3f6d28'; g.lineWidth = 4;
-      g.beginPath(); g.moveTo(0, -8); g.quadraticCurveTo(4, -14, 8, -13); g.stroke();
+    case 'pepper':
+      path(g,'M-10 11Q-2 5 -4 -4Q0 -14 10 -6Q13 7 -10 11Z',red,2.6);
+      path(g,'M-3 -6L1 -11L6 -11L8 -14L10 -13L8 -9L11 -5L5 -7L2 -4Z',sea,1.8);
+      path(g,'M0 -3Q1 2 -1 4',null,2,paper);
       break;
-    case 'coffee': // speed up
-      g.fillStyle = '#f0ebe0';
-      g.lineWidth = 3;
-      g.beginPath(); g.rect(-9, -8, 18, 18); g.fill(); g.stroke();
-      g.beginPath(); g.arc(11, 0, 5, -1.2, 1.2); g.stroke();
-      g.fillStyle = '#6b4423';
-      g.beginPath(); g.ellipse(0, -8, 9, 3, 0, 0, TAU); g.fill(); g.stroke();
+    case 'coffee':
+      path(g,'M7 -5Q19 -5 10 5L6 6',null,3);
+      path(g,'M-11 -6L8 -6L7 9L-7 11Z',paper,2.7);
+      dot(g,-1.5,-6,9.3,3);
+      dot(g,-1.5,-5,7.1,1.4,rust);
+      path(g,'M-5 -10L-7 -13M0 -10L2 -13M-9 4L7 2',null,2.5,red);
       break;
-    case 'lens': // range up
-      g.fillStyle = tint || '#9fc6e8';
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(-2, -3, 9, 0, TAU); g.fill(); g.stroke();
-      g.strokeStyle = PAL.outline; g.lineWidth = 4;
-      g.beginPath(); g.moveTo(5, 4); g.lineTo(12, 12); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.7)';
-      g.beginPath(); g.arc(-5, -6, 3, 0, TAU); g.fill();
+    case 'lens':
+      path(g,'M3 3L11 11',null,6);
+      path(g,'M5 5L11 11',null,2.6,rust);
+      dot(g,-3,-3,10,10); dot(g,-3,-3,7.6,7.6,tint || sky);
+      path(g,'M-9 -3L-4 -9M-6 0L-3 -4',null,2,paper);
       break;
     case 'heart':
-      drawHeartShape(g, 0, 0, 14, '#c9231a', PAL.outline);
+      drawHeartShape(g,0,0,23,tint || red,ink);
       break;
-    case 'feather': // triple shot
-      g.fillStyle = tint || '#f5f0e2';
-      g.lineWidth = 2.5;
-      for (let i = -1; i <= 1; i++) {
-        g.save();
-        g.rotate(i * 0.5);
-        g.beginPath();
-        g.ellipse(0, -4, 4, 11, 0, 0, TAU);
-        g.fill(); g.stroke();
+    case 'feather': {
+      const count = id === 'quad_feather' ? 4 : id === 'twin_feather' ? 2 : 3;
+      for (let i = 0; i < count; i++) {
+        pose(g,0,8,(i - (count-1)/2)*0.57);
+        path(g,'M0 3V-3Q-8 -11 0 -21Q6 -20 4 -13L2 -10L4 -11L1 -3Z',tint || paper,2);
+        path(g,'M0 -3L1 -13',null,1.1,blue);
         g.restore();
       }
       break;
-    case 'magnet': // homing
-      g.strokeStyle = '#c9231a';
-      g.lineWidth = 6;
-      g.beginPath(); g.arc(0, -2, 9, Math.PI, 0, false); g.stroke();
-      g.strokeStyle = PAL.outline; g.lineWidth = 6.5;
-      g.beginPath(); g.arc(0, -2, 9, Math.PI * 1.02, -0.02 * Math.PI, false); g.stroke();
-      g.strokeStyle = '#c9231a'; g.lineWidth = 5.5;
-      g.beginPath(); g.arc(0, -2, 9, Math.PI, 0, false); g.stroke();
-      g.fillStyle = '#e8e3d3';
-      g.fillRect(-12, -4, 5, 10); g.fillRect(7, -4, 5, 10);
-      g.strokeStyle = PAL.outline; g.lineWidth = 2;
-      g.strokeRect(-12, -4, 5, 10); g.strokeRect(7, -4, 5, 10);
+    }
+    case 'magnet':
+      path(g,'M-11 9V0Q-11 -12 0 -12Q11 -12 11 0V9H4V-1Q0 -8 -4 -1V9Z',tint || red,2.4);
+      path(g,'M-11 4H-4V10H-11ZM4 4H11V10H4Z',paper,2);
       break;
-    case 'needle': // piercing
-      g.strokeStyle = '#c8c8d0';
-      g.lineWidth = 4;
-      g.beginPath(); g.moveTo(-10, 10); g.lineTo(10, -10); g.stroke();
-      g.strokeStyle = PAL.outline; g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(-10, 10); g.lineTo(10, -10); g.stroke();
-      g.fillStyle = '#c8c8d0';
-      g.beginPath(); g.arc(10, -10, 3, 0, TAU); g.fill();
+    case 'needle':
+      path(g,'M-13 13L5 -10Q14 -17 11 -6L7 -4Z',paper,2);
+      path(g,'M7 -8Q15 -6 9 2Q3 10 9 12',null,2,red);
       break;
     case 'bigtear':
-      g.fillStyle = PAL.tear;
-      g.strokeStyle = PAL.tearOutline;
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 2, 12, 0, TAU); g.fill(); g.stroke();
-      g.beginPath(); g.moveTo(0, -14); g.quadraticCurveTo(6, -4, 0, 2); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.9)';
-      g.beginPath(); g.arc(-4, -2, 3.5, 0, TAU); g.fill();
+    case 'blooddrop':
+      path(g,'M0 -14Q5 -8 9 0Q13 12 0 13Q-12 12 -10 2Q-9 -4 0 -14Z',tint || (def.icon === 'bigtear' ? sky : red),2.5);
+      path(g,'M-6 3L-3 -3',null,2.8,paper);
+      if (def.icon === 'bigtear') path(g,'M-5 8Q0 10 4 6',null,1.7,blue);
       break;
     case 'crown':
-      g.fillStyle = tint || '#f4d03f';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-12, 8); g.lineTo(-12, -6); g.lineTo(-6, 0); g.lineTo(0, -10); g.lineTo(6, 0); g.lineTo(12, -6); g.lineTo(12, 8);
-      g.closePath(); g.fill(); g.stroke();
+      path(g,'M-10 10L-13 -7L-5 -1L0 -12L6 -1L13 -8L10 10Z',tint || gold,2.3);
+      path(g,'M-10 6L9 5',null,1.75);
+      dot(g,0,1,2.3,2.6,red);
       break;
     case 'halo':
-      g.strokeStyle = '#f7e463';
-      g.lineWidth = 5;
-      g.beginPath(); g.ellipse(0, 0, 12, 6, 0, 0, TAU); g.stroke();
-      g.strokeStyle = PAL.outline; g.lineWidth = 1.5;
-      g.beginPath(); g.ellipse(0, 0, 12, 6, 0, 0, TAU); g.stroke();
+      g.rotate(-0.25);
+      path(g,'M-11 0C-11 -8 11 -8 11 0C11 8 -11 8 -11 0Z',null,7);
+      path(g,'M-11 0C-11 -8 11 -8 11 0C11 8 -11 8 -11 0Z',null,3.5,tint || gold);
+      path(g,'M-5 -10L-7 -13M0 -11V-14M5 -10L7 -13',null,1.8,rust);
       break;
-    case 'brim': // brimstone: bleeding maw firing a laser
-      g.fillStyle = '#4a0d08';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, -2, 12, 9, 0, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#e8ddc8';
-      for (let i = -1; i <= 1; i++) {
-        g.beginPath();
-        g.moveTo(i * 6 - 3, -7); g.lineTo(i * 6 + 3, -7); g.lineTo(i * 6, -2);
-        g.closePath(); g.fill();
-      }
-      g.fillStyle = tint || '#c9231a';
-      g.fillRect(-3, 4, 6, 12);
-      g.fillStyle = 'rgba(255,220,210,0.9)';
-      g.fillRect(-1, 4, 2, 12);
+    case 'brim':
+      path(g,'M-12 -9Q0 -15 11 -10Q16 7 -4 4Q-14 5 -12 -9Z',rust,2.6);
+      path(g,'M-9 -9L-6 -3L-3 -9L1 -4L4 -9L7 -4L10 -10Z',paper);
+      path(g,'M-4 0L4 -1L5 13L-4 13Z',red,1.5);
+      path(g,'M0 1V12',null,2,paper);
       break;
     case 'bomb':
-      g.fillStyle = '#2b2622';
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 3, 10, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#5a5148';
-      g.fillRect(-3, -9, 6, 5); g.strokeRect(-3, -9, 6, 5);
-      g.strokeStyle = '#c9a437'; g.lineWidth = 2.5;
-      g.beginPath(); g.moveTo(0, -9); g.quadraticCurveTo(7, -14, 4, -19); g.stroke();
-      g.fillStyle = '#f0b23c';
-      g.beginPath(); g.arc(4, -20, 2.5, 0, TAU); g.fill();
+      g.scale(0.84,0.84);
+      drawInkBomb(g,null,0,false,tint);
       break;
     case 'ball':
-      g.fillStyle = tint || '#8fd3c1';
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 1, 11, 0, TAU); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(30,70,60,0.5)'; g.lineWidth = 2.5;
-      g.beginPath(); g.ellipse(0, 1, 5, 11, 0, 0, TAU); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.75)';
-      g.beginPath(); g.arc(-4, -4, 3, 0, TAU); g.fill();
+      dot(g,0,0,12,12); dot(g,0,0,9.7,9.7,tint || '#70c8ac');
+      path(g,'M-3 -10Q9 -1 -3 10M-10 1Q0 -6 10 2',null,2,blue);
+      dot(g,-4,-5,2,2,paper);
       break;
     case 'flask':
-      g.fillStyle = '#d8d2c4';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-4, -12); g.lineTo(-4, -5); g.quadraticCurveTo(-12, 2, -8, 11);
-      g.lineTo(8, 11); g.quadraticCurveTo(12, 2, 4, -5); g.lineTo(4, -12);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = tint || '#7fbf4a';
-      g.beginPath();
-      g.moveTo(-9, 3); g.quadraticCurveTo(0, 6, 9, 3); g.lineTo(8, 11); g.lineTo(-8, 11);
-      g.closePath(); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.6)';
-      g.beginPath(); g.arc(-3, 6, 1.8, 0, TAU); g.arc(3, 8, 1.3, 0, TAU); g.fill();
+      path(g,'M-5 -12H5V-5L11 7L8 11H-9L-11 7L-4 -5Z',paper,2.5);
+      path(g,'M-6 0Q-1 3 6 -1L9 8H-9Z',tint || sea,1.4);
+      path(g,'M-6 -10H6',null,2.3,rust);
+      dot(g,-3,4,1.8,1.8,paper); dot(g,3,2,1.3,1.3,paper);
       break;
     case 'ice':
-      g.strokeStyle = tint || '#bfe6ff';
-      g.lineWidth = 4;
-      for (let i = 0; i < 3; i++) {
-        g.save(); g.rotate(i * Math.PI / 3);
-        g.beginPath(); g.moveTo(0, -12); g.lineTo(0, 12); g.stroke();
-        g.beginPath(); g.moveTo(0, -8); g.lineTo(-4, -12); g.moveTo(0, -8); g.lineTo(4, -12); g.stroke();
-        g.restore();
+      for (let i = 0; i < 6; i++) {
+        g.rotate(TAU/6);
+        path(g,'M0 0V-13M-4 -11L0 -7L4 -11',null,4,blue);
+        path(g,'M0 0V-13M-4 -11L0 -7L4 -11',null,1.9,sky);
       }
-      g.strokeStyle = 'rgba(60,110,150,0.8)'; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(0, 0, 3, 0, TAU); g.stroke();
+      dot(g,0,0,3.3,3.3,paper);
       break;
     case 'clover':
-      g.fillStyle = tint || '#3f8f28';
-      g.lineWidth = 2.5;
+      path(g,'M-8 11L0 1',null,3);
       for (let i = 0; i < 4; i++) {
-        g.save(); g.rotate(i * TAU / 4);
-        g.beginPath(); g.ellipse(0, -7, 5, 6.5, 0, 0, TAU); g.fill(); g.stroke();
-        g.restore();
+        g.rotate(TAU/4);
+        path(g,'M0 0Q-12 -12 0 -11Q11 -14 0 0Z','#83a742',2);
       }
-      g.strokeStyle = '#2c6b1c'; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(0, 4); g.quadraticCurveTo(4, 10, 1, 15); g.stroke();
       break;
     case 'tooth':
-      g.fillStyle = tint || '#f7f2e2';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-9, -10); g.quadraticCurveTo(0, -14, 9, -10);
-      g.quadraticCurveTo(8, 4, 4, 13); g.quadraticCurveTo(0, 4, -4, 13);
-      g.quadraticCurveTo(-8, 4, -9, -10);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(150,140,120,0.35)';
-      g.beginPath(); g.ellipse(4, -4, 3, 6, 0.2, 0, TAU); g.fill();
+      path(g,'M-11 -6Q-11 -14 0 -10Q14 -15 10 0L5 12L0 5L-5 12Z',tint || paper,2.6);
+      path(g,'M-5 -9Q-2 -5 2 -6M4 6L7 -2',null,1.7,'#835f4d');
       break;
     case 'orbit':
-      g.strokeStyle = 'rgba(220,236,251,0.8)';
-      g.lineWidth = 2.5;
-      g.beginPath(); g.ellipse(0, 0, 13, 6, 0, 0, TAU); g.stroke();
-      g.fillStyle = tint || PAL.tear;
-      g.strokeStyle = PAL.tearOutline; g.lineWidth = 2.5;
-      g.beginPath(); g.arc(0, 1, 6, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = tint || '#dcecfb';
-      g.beginPath(); g.arc(13, 0, 4, 0, TAU); g.fill();
-      g.beginPath(); g.arc(-13, 0, 4, 0, TAU); g.fill();
+      g.rotate(-0.4);
+      path(g,'M-13 0C-13 -9 13 -9 13 0C13 9 -13 9 -13 0Z',null,2.4);
+      dot(g,0,0,7,7); dot(g,0,0,5,5,tint || sky);
+      dot(g,12,1,3.4,3.4,rust); dot(g,-12,-1,3,3,blue);
       break;
     case 'baby':
-      g.fillStyle = tint || '#f7f3e9';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, 0, 11, 10, 0, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#17110c';
-      g.beginPath();
-      g.ellipse(-4, -2, 2, 2.8, 0, 0, TAU); g.ellipse(4, -2, 2, 2.8, 0, 0, TAU);
-      g.fill();
-      g.strokeStyle = PAL.outline; g.lineWidth = 2;
-      g.beginPath(); g.arc(0, 3, 4, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
-      g.strokeStyle = '#8fb2d6'; g.lineWidth = 2.5;
-      g.beginPath(); g.moveTo(-6, 4); g.lineTo(-7, 10); g.stroke();
+      path(g,'M-11 -4Q-11 -10 1 -9Q12 -10 11 2Q11 11 0 11Q-12 10 -11 -4Z',tint || paper,2.4);
+      path(g,'M-2 -9Q-3 -14 4 -12M-4 4Q-1 8 4 4',null,2.3);
+      dot(g,-5,-2,1.8,3); dot(g,5,-2,1.8,3);
       break;
     case 'spike':
-      g.fillStyle = tint || '#b7ac95';
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 2, 9, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#e8e2d0';
+    case 'gear':
       for (let i = 0; i < 8; i++) {
-        g.save(); g.rotate(i * TAU / 8);
-        g.beginPath(); g.moveTo(-3, -9); g.lineTo(3, -9); g.lineTo(0, -16);
-        g.closePath(); g.fill(); g.stroke();
-        g.restore();
+        g.rotate(TAU/8);
+        path(g,def.icon === 'gear' ? 'M-3 -7V-13H3V-7' : 'M-3 -8L0 -14L3 -8',paper,2);
       }
+      dot(g,0,0,10,10); dot(g,0,0,7.8,7.8,def.icon === 'gear' ? '#c67b42' : '#b9c5bc');
+      dot(g,0,0,3.4,3.4);
       break;
     case 'bloodbag':
-      g.fillStyle = '#e8e2d0';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-8, -11); g.lineTo(8, -11); g.quadraticCurveTo(11, 4, 0, 13);
-      g.quadraticCurveTo(-11, 4, -8, -11);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = tint || '#a3231a';
-      g.beginPath();
-      g.moveTo(-7, -3); g.lineTo(7, -3); g.quadraticCurveTo(9, 4, 0, 12);
-      g.quadraticCurveTo(-9, 4, -7, -3);
-      g.closePath(); g.fill();
-      g.strokeStyle = PAL.outline; g.lineWidth = 2.5;
-      g.beginPath(); g.moveTo(-5, -14); g.lineTo(5, -14); g.stroke();
+      path(g,'M-9 -10L9 -10L8 7L1 12L-8 8Z',paper,2.4);
+      path(g,'M-7 -3L7 -4L6 6L0 9L-6 6Z',red);
+      path(g,'M-5 -13H5M0 -13V-9',null,2);
+      path(g,'M-3 2H3M0 -1V5',null,2,paper);
       break;
     case 'mushroom':
-      g.fillStyle = tint || '#c9231a';
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(0, -1, 12, Math.PI, 0); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#f5efe0';
-      for (const s of [-6, 0, 6]) { g.beginPath(); g.arc(s, -5, 2.6, 0, TAU); g.fill(); }
-      g.fillStyle = '#efe6d2';
-      g.beginPath(); g.rect(-5, -1, 10, 12); g.fill(); g.stroke();
+      path(g,'M-4 -4L-6 10Q0 14 6 10L4 -4Z',paper,2.6);
+      path(g,'M-13 0Q-10 -14 1 -12Q10 -12 13 0Q0 4 -13 0Z',tint || red,2.4);
+      dot(g,-5,-4,2,2,paper); dot(g,3,-7,2.7,2.7,paper);
       break;
     case 'star':
-      g.fillStyle = tint || '#f4d03f';
-      g.lineWidth = 3;
-      g.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const a = -Math.PI / 2 + i * Math.PI / 5;
-        const r = i % 2 ? 5.5 : 13;
-        const px = Math.cos(a) * r, py = Math.sin(a) * r;
-        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
-      }
-      g.closePath(); g.fill(); g.stroke();
+      path(g,'M1 -14L4 -4L14 -3L6 3L8 12L0 7L-10 12L-6 2L-13 -5L-4 -5Z',gold,2.4);
+      path(g,'M1 -8L0 1L-7 7',null,1.8,paper);
       break;
     case 'iron':
-      g.fillStyle = tint || '#8d8b8f';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-12, 8); g.lineTo(-8, -8); g.lineTo(12, -8); g.lineTo(8, 8);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.25)';
-      g.beginPath(); g.moveTo(-8, -8); g.lineTo(12, -8); g.lineTo(10, -3); g.lineTo(-7, -3);
-      g.closePath(); g.fill();
+      path(g,'M-13 6L-8 -7L11 -9L13 2L8 9L-10 10Z',tint || '#9aa6a3',2.4);
+      path(g,'M-12 6L8 4L11 -8M8 4L8 8',null,1.9);
+      path(g,'M-7 -3L3 -5',null,2,paper);
       break;
     case 'pill':
-      g.save();
-      g.rotate(-0.6);
-      g.fillStyle = tint || '#7fa8e8';
-      g.lineWidth = 3;
-      g.beginPath();
-      if (g.roundRect) g.roundRect(-7, -13, 14, 26, 7);
-      else { g.arc(0, -6, 7, Math.PI, 0); g.lineTo(7, 6); g.arc(0, 6, 7, 0, Math.PI); g.closePath(); }
-      g.fill(); g.stroke();
-      g.fillStyle = '#f2ede0';
-      g.beginPath(); g.arc(0, 6, 7, 0, Math.PI); g.lineTo(-7, 0); g.lineTo(7, 0); g.closePath(); g.fill();
-      g.strokeStyle = PAL.outline; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(-7, 0); g.lineTo(7, 0); g.stroke();
-      g.restore();
+      g.rotate(-0.62);
+      path(g,'M-7 7V-7C-7 -16 7 -16 7 -7V7C7 16 -7 16 -7 7Z',paper,2.7);
+      path(g,'M-7 0V-7C-7 -16 7 -16 7 -7V0Z',tint,2.4);
+      path(g,'M-3 -8L-3 -5',null,2,paper);
       break;
     case 'eye':
-      g.fillStyle = '#f7f2e6';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, 0, 13, 9, 0, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = tint || '#4a7fb5';
-      g.beginPath(); g.arc(0, 0, 5.5, 0, TAU); g.fill();
-      g.fillStyle = '#17110c';
-      g.beginPath(); g.arc(0, 0, 2.6, 0, TAU); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.85)';
-      g.beginPath(); g.arc(-3, -3, 1.8, 0, TAU); g.fill();
+      path(g,'M-14 0Q-2 -18 14 -1Q2 17 -14 0Z',paper,2.6);
+      dot(g,0,0,6,7,tint);
+      dot(g,0,0,id === 'wide_pupil' ? 4 : 2,4.3);
+      dot(g,-3,-3,1.6,1.6,paper);
       break;
     case 'bolt':
-      g.fillStyle = tint || '#f4d03f';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(3, -15); g.lineTo(-8, 2); g.lineTo(-1, 2); g.lineTo(-4, 15);
-      g.lineTo(9, -3); g.lineTo(1, -3);
-      g.closePath(); g.fill(); g.stroke();
+      path(g,'M4 -14L-10 3L-1 2L-4 14L10 -3L1 -2Z',gold,2.5);
       break;
     case 'book':
-      g.fillStyle = tint || '#8a3b2a';
-      g.lineWidth = 3;
-      g.beginPath(); g.rect(-11, -12, 22, 24); g.fill(); g.stroke();
-      g.fillStyle = '#efe6d2';
-      g.beginPath(); g.rect(-7, -10, 16, 20); g.fill();
-      g.strokeStyle = 'rgba(80,60,40,0.5)'; g.lineWidth = 1.5;
-      for (let i = -6; i <= 6; i += 4) { g.beginPath(); g.moveTo(-5, i); g.lineTo(7, i); g.stroke(); }
-      g.fillStyle = tint || '#8a3b2a';
-      g.fillRect(-11, -12, 5, 24);
-      g.strokeStyle = PAL.outline; g.lineWidth = 3;
-      g.strokeRect(-11, -12, 22, 24);
+      path(g,'M-11 -9L8 -12L11 8L-8 12Z',tint,2.7);
+      path(g,'M-6 -10L-3 11M-7 9L8 6',null,1.7,gold);
+      path(g,'M2 -7L4 -3L8 -2L4 0L3 4L1 0L-3 -1L1 -3Z',paper,1.4);
       break;
     case 'horn':
-      g.fillStyle = tint || '#8e2b1c';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-9, 13); g.quadraticCurveTo(-13, -6, 2, -15);
-      g.quadraticCurveTo(-1, -3, 4, 11);
-      g.closePath(); g.fill(); g.stroke();
-      g.strokeStyle = 'rgba(40,10,6,0.5)'; g.lineWidth = 2;
-      for (let i = 0; i < 3; i++) {
-        g.beginPath();
-        g.moveTo(-8 + i * 1.5, 8 - i * 6); g.lineTo(1 + i, 6 - i * 6);
-        g.stroke();
-      }
+      path(g,'M-10 11Q-13 -4 9 -13Q1 -2 6 10Z',tint || rust,2.7);
+      path(g,'M-8 4L3 5M-6 -2L2 0M-1 -6L3 -5',null,1.6,gold);
       break;
     case 'wing':
-      g.fillStyle = tint || '#f5f1e6';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-2, 12);
-      g.quadraticCurveTo(-16, 2, -10, -13);
-      g.quadraticCurveTo(-2, -6, 2, 10);
-      g.closePath(); g.fill(); g.stroke();
-      g.beginPath();
-      g.moveTo(2, 12);
-      g.quadraticCurveTo(16, 2, 10, -13);
-      g.quadraticCurveTo(2, -6, -2, 10);
-      g.closePath(); g.fill(); g.stroke();
+      for (const s of [-1,1]) {
+        pose(g,0,0); g.scale(s,1);
+        path(g,'M0 9Q-1 -5 13 -11L11 -3L13 -4L9 3L12 2L4 10Z',tint || paper,2.1);
+        path(g,'M3 5L8 -3',null,1.6,blue);
+        g.restore();
+      }
       break;
-    case 'skull':
-      g.fillStyle = tint || '#e8e2d0';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, -3, 11, 10, 0, 0, TAU); g.fill(); g.stroke();
-      g.beginPath();
-      g.moveTo(-6, 5); g.quadraticCurveTo(0, 15, 6, 5);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#17110c';
-      g.beginPath();
-      g.ellipse(-4, -4, 3, 3.6, 0, 0, TAU); g.ellipse(4, -4, 3, 3.6, 0, 0, TAU);
-      g.fill();
-      g.fillRect(-1.4, 1, 2.8, 3.5);
-      g.fillStyle = '#efe6d2';
-      for (let i = -1; i <= 1; i++) g.fillRect(i * 3.4 - 1.2, 6, 2.4, 4);
+    case 'skull': {
+      const cat = id === 'dead_cat';
+      const eyes = cat ? gold : ink;
+      if (cat) path(g,'M-10 0L-11 -13L1 -6L10 -13L10 1Z',ink,2);
+      path(g,'M-6 10L-7 6Q-14 1 -10 -6Q-5 -15 6 -10Q17 -3 7 5L6 10Z',tint || paper,2.4);
+      dot(g,-4,-2,2.8,3.5,eyes); dot(g,4,-2,2.8,3.5,eyes);
+      path(g,'M-2 7V10M2 7V10',null,1.6,eyes);
       break;
+    }
     case 'candle':
-      g.fillStyle = '#efe6d2';
-      g.lineWidth = 3;
-      g.beginPath(); g.rect(-5, -2, 10, 15); g.fill(); g.stroke();
-      g.fillStyle = '#b0a58d';
-      g.beginPath(); g.ellipse(0, 13, 9, 3.5, 0, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = tint || '#f0b23c';
-      g.beginPath();
-      g.moveTo(0, -16); g.quadraticCurveTo(6, -8, 0, -2); g.quadraticCurveTo(-6, -8, 0, -16);
-      g.closePath(); g.fill();
-      g.fillStyle = 'rgba(255,240,190,0.9)';
-      g.beginPath(); g.ellipse(0, -7, 1.8, 3.5, 0, 0, TAU); g.fill();
+      path(g,'M-6 10L-5 -3L5 -4L6 10Z',paper,2.4);
+      path(g,'M-10 11L10 10',null,3);
+      path(g,'M0 -3Q-7 -5 2 -14Q9 -7 0 -3Z',tint || gold,2);
       break;
     case 'spider':
-      g.strokeStyle = PAL.outline;
-      g.lineWidth = 2.5;
-      for (const s of [-1, 1]) {
-        for (let i = 0; i < 3; i++) {
-          g.beginPath();
-          g.moveTo(s * 4, 0);
-          g.quadraticCurveTo(s * 12, -6 + i * 6, s * 14, 2 + i * 5);
-          g.stroke();
-        }
+      for (const s of [-1,1]) {
+        pose(g,0,0); g.scale(s,1);
+        path(g,'M4 -3L9 -9L13 -5M4 0L10 -2L14 3M4 3L10 4L12 9M3 5L8 8L7 12',null,2.3);
+        g.restore();
       }
-      g.fillStyle = tint || '#241f26';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, 2, 8, 7, 0, 0, TAU); g.fill(); g.stroke();
-      g.beginPath(); g.ellipse(0, -6, 5, 4.5, 0, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#c92f1f';
-      g.beginPath(); g.arc(-2, -7, 1.6, 0, TAU); g.arc(2, -7, 1.6, 0, TAU); g.fill();
+      dot(g,0,1,8,9);dot(g,0,2,6,6.5,tint || blue);
+      dot(g,0,-6,5,5);dot(g,-2,-7,1.4,2,gold);dot(g,2,-7,1.4,2,gold);
       break;
     case 'meat':
-      g.fillStyle = tint || '#c96a5e';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-11, 6); g.quadraticCurveTo(-13, -8, -2, -11);
-      g.quadraticCurveTo(11, -13, 12, 0); g.quadraticCurveTo(12, 11, -2, 11);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#f0d9d2';
-      g.beginPath(); g.ellipse(4, 2, 5, 6, 0.3, 0, TAU); g.fill();
-      g.fillStyle = '#e8e2d0';
-      g.beginPath(); g.ellipse(-9, 8, 5, 4, 0.4, 0, TAU); g.fill(); g.stroke();
+      path(g,'M-10 4Q-9 -12 3 -11Q16 -9 11 3Q8 14 -7 9Z','#bd5442',2.4);
+      dot(g,4,-2,4.4,5,paper);dot(g,4,-2,1.4,1.4,rust);
+      path(g,'M-6 3L-12 7L-9 12L-4 7Z',paper,2);
       break;
     case 'key':
-      g.strokeStyle = tint || '#e7b93c';
-      g.lineWidth = 4;
-      g.beginPath(); g.arc(0, -7, 6, 0, TAU); g.stroke();
-      g.beginPath(); g.moveTo(0, -1); g.lineTo(0, 14); g.stroke();
-      g.beginPath(); g.moveTo(0, 8); g.lineTo(6, 8); g.moveTo(0, 12); g.lineTo(5, 12); g.stroke();
-      g.strokeStyle = PAL.outline; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(0, -7, 6, 0, TAU); g.stroke();
+      if (id === 'lucky_penny') drawPostCoin(g,0,0,1.16);
+      else {
+        g.rotate(0.56);
+        path(g,'M0 -1V12L6 12M0 7H5',null,6);
+        path(g,'M0 -1V12L6 12M0 7H5',null,3,gold);
+        dot(g,0,-6,7.5,7.5);dot(g,0,-6,5.4,5.4,gold);dot(g,0,-6,2.7,2.7);
+      }
       break;
     case 'battery':
-      g.fillStyle = tint || '#3f6d28';
-      g.lineWidth = 3;
-      g.beginPath(); g.rect(-9, -11, 18, 23); g.fill(); g.stroke();
-      g.fillStyle = '#c9c3b2';
-      g.beginPath(); g.rect(-4, -15, 8, 4); g.fill(); g.stroke();
-      g.fillStyle = '#f4d03f';
-      g.beginPath();
-      g.moveTo(1, -7); g.lineTo(-5, 2); g.lineTo(-1, 2); g.lineTo(-3, 9);
-      g.lineTo(5, -1); g.lineTo(0, -1);
-      g.closePath(); g.fill();
-      break;
-    case 'gear':
-      g.fillStyle = tint || '#9b9280';
-      g.lineWidth = 3;
-      for (let i = 0; i < 8; i++) {
-        g.save(); g.rotate(i * TAU / 8);
-        g.beginPath(); g.rect(-3, -14, 6, 7); g.fill(); g.stroke();
-        g.restore();
-      }
-      g.beginPath(); g.arc(0, 0, 9, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#3a352c';
-      g.beginPath(); g.arc(0, 0, 3.5, 0, TAU); g.fill();
+      drawPostCell(g,sea);
       break;
     case 'cloak':
-      g.fillStyle = tint || '#2b2733';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(0, -13);
-      g.quadraticCurveTo(-12, -8, -10, 13);
-      g.quadraticCurveTo(0, 8, 10, 13);
-      g.quadraticCurveTo(12, -8, 0, -13);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(0,0,0,0.55)';
-      g.beginPath(); g.ellipse(0, -7, 5.5, 5, 0, 0, TAU); g.fill();
-      g.fillStyle = 'rgba(230,225,210,0.75)';
-      g.beginPath(); g.arc(-2, -8, 1.3, 0, TAU); g.arc(2, -8, 1.3, 0, TAU); g.fill();
+      path(g,'M-12 12Q-9 -11 0 -13Q10 -9 12 12Q0 6 -12 12Z',tint || blue,2.4);
+      dot(g,0,-4,6,5);
+      dot(g,-2,-4,1.3,2,paper);dot(g,2,-4,1.3,2,paper);
+      path(g,'M-7 1L0 5L7 1',null,2,red);
       break;
     case 'poop':
-      g.fillStyle = tint || '#7a5a35';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, 9, 12, 6, 0, 0, TAU); g.fill(); g.stroke();
-      g.beginPath(); g.ellipse(-1, 1, 9, 5.5, 0, 0, TAU); g.fill(); g.stroke();
-      g.beginPath(); g.ellipse(1, -6, 6, 4.5, 0, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.25)';
-      g.beginPath(); g.ellipse(-4, -7, 2.5, 1.6, 0.3, 0, TAU); g.fill();
+      path(g,'M-11 9Q-15 3 -8 1Q-11 -3 -5 -5Q0 -7 -3 -13Q7 -13 7 -5Q12 -2 9 2Q16 5 10 10Z','#996445',2.4);
+      path(g,'M-8 1L2 2M-5 -5L2 -4M-6 6L-3 6',null,1.8);
       break;
     case 'dice':
-      g.save();
-      g.rotate(0.18);
-      g.fillStyle = tint || '#f2ede0';
-      g.lineWidth = 3;
-      g.beginPath();
-      if (g.roundRect) g.roundRect(-11, -11, 22, 22, 4); else g.rect(-11, -11, 22, 22);
-      g.fill(); g.stroke();
-      g.fillStyle = '#17110c';
-      for (const [dx, dy] of [[-5, -5], [5, -5], [0, 0], [-5, 5], [5, 5]]) {
-        g.beginPath(); g.arc(dx, dy, 2.2, 0, TAU); g.fill();
+      g.rotate(0.16);
+      path(g,'M-10 -10L8 -11L11 -7L10 10L-9 11L-11 8Z',tint || paper,2.5);
+      for (const s of [-5,5]) {
+        dot(g,s,-5,2,2); dot(g,s,5,2,2);
       }
-      g.restore();
+      if (def.active) {
+        dot(g,-5,0,2,2);dot(g,5,0,2,2);
+      } else dot(g,0,0,2.4,2.4,red);
       break;
     case 'moon':
-      g.fillStyle = tint || '#dfe6ff';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.arc(0, 0, 12, 0.6, -0.6);
-      g.arc(5, 0, 11, -0.75, 0.75, true);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(120,130,180,0.4)';
-      g.beginPath(); g.arc(-4, -4, 2.2, 0, TAU); g.arc(-6, 4, 1.6, 0, TAU); g.fill();
+      path(g,'M5 -12Q-2 -5 2 2Q6 7 12 5Q6 15 -6 10Q-15 5 -10 -6Q-4 -14 5 -12Z',tint || sky,2.4);
+      path(g,'M9 -11L10 -7L14 -6L10 -5L9 -1L8 -5L4 -6L8 -7Z',rust);
       break;
     case 'sun':
-      g.strokeStyle = tint || '#f4d03f';
-      g.lineWidth = 3.5;
       for (let i = 0; i < 8; i++) {
-        g.save(); g.rotate(i * TAU / 8);
-        g.beginPath(); g.moveTo(0, -10); g.lineTo(0, -15); g.stroke();
-        g.restore();
+        g.rotate(TAU/8);path(g,'M0 -10V-14',null,2.8,rust);
       }
-      g.fillStyle = tint || '#f4d03f';
-      g.strokeStyle = PAL.outline; g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 0, 9, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(255,250,210,0.8)';
-      g.beginPath(); g.arc(-3, -3, 3, 0, TAU); g.fill();
+      dot(g,0,0,9,9);dot(g,0,0,7,7,gold);dot(g,-3,-3,2,2,paper);
       break;
     case 'cross':
-      g.fillStyle = tint || '#e7dcbe';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.rect(-3.5, -14, 7, 27);
-      g.fill(); g.stroke();
-      g.beginPath();
-      g.rect(-11, -7, 22, 7);
-      g.fill(); g.stroke();
-      g.fillStyle = 'rgba(140,120,80,0.35)';
-      g.fillRect(-3.5, -7, 7, 7);
+      path(g,'M-4 -13L4 -13L4 -7L11 -7L11 0L4 0L3 13L-4 13V1L-11 1V-6L-4 -6Z',gold,2.3);
+      dot(g,0,-3,2.5,2.5,red);
       break;
     case 'bandage':
-      g.save();
-      g.rotate(-0.5);
-      g.fillStyle = tint || '#e8d9b5';
-      g.lineWidth = 3;
-      g.beginPath();
-      if (g.roundRect) g.roundRect(-14, -6, 28, 12, 6); else g.rect(-14, -6, 28, 12);
-      g.fill(); g.stroke();
-      g.fillStyle = '#cdbb92';
-      g.beginPath(); g.rect(-5, -6, 10, 12); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(90,70,40,0.5)';
-      for (const dx of [-2, 2]) for (const dy of [-2, 2]) {
-        g.beginPath(); g.arc(dx, dy, 1.1, 0, TAU); g.fill();
+      if (id === 'the_wafer') {
+        dot(g,0,0,12,12);dot(g,0,0,10,10,paper);
+        path(g,'M-5 0H5M0 -6V6',null,3.2,rust);
+      } else {
+        g.rotate(-0.55);
+        path(g,'M-9 -6H9C17 -6 17 6 9 6H-9C-17 6 -17 -6 -9 -6Z','#eabc81',2.4);
+        path(g,'M-5 -6H5V6H-5Z',paper,1.6);
+        path(g,'M-3 0H3M0 -3V3',null,2.3,red);
       }
-      g.restore();
-      break;
-    case 'blooddrop':
-      g.fillStyle = tint || '#c3241a';
-      g.strokeStyle = '#5c0f09';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(0, -15);
-      g.quadraticCurveTo(10, -1, 10, 4);
-      g.arc(0, 4, 10, 0, Math.PI);
-      g.quadraticCurveTo(-10, -1, 0, -15);
-      g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(255,180,170,0.8)';
-      g.beginPath(); g.arc(-3.5, 3, 3, 0, TAU); g.fill();
       break;
     case 'bone':
-      g.save();
-      g.rotate(-0.7);
-      g.fillStyle = tint || '#efe6d2';
-      g.lineWidth = 3;
-      g.beginPath(); g.rect(-3.5, -9, 7, 18); g.fill(); g.stroke();
-      for (const sy of [-9, 9]) {
-        g.beginPath();
-        g.arc(-4, sy, 4.5, 0, TAU); g.fill(); g.stroke();
-        g.beginPath();
-        g.arc(4, sy, 4.5, 0, TAU); g.fill(); g.stroke();
-      }
-      g.restore();
+      g.rotate(0.7);
+      path(g,'M-3 -6Q-12 -9 -6 -13Q-3 -15 0 -11Q6 -16 8 -10Q8 -7 3 -6L3 6Q12 10 6 13Q3 15 0 11Q-6 16 -8 10Q-8 7 -3 6Z',paper,2.4);
       break;
     case 'ring':
-      g.strokeStyle = tint || '#e7b93c';
-      g.lineWidth = 5;
-      g.beginPath(); g.arc(0, 4, 9, 0, TAU); g.stroke();
-      g.strokeStyle = PAL.outline; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(0, 4, 11.5, 0, TAU); g.stroke();
-      g.beginPath(); g.arc(0, 4, 6.5, 0, TAU); g.stroke();
-      g.fillStyle = '#8fd3e8';
-      g.beginPath();
-      g.moveTo(0, -16); g.lineTo(6, -9); g.lineTo(0, -3); g.lineTo(-6, -9);
-      g.closePath(); g.fill(); g.stroke();
+      dot(g,0,3,11,11);dot(g,0,3,9,9,gold);dot(g,0,3,6,6);dot(g,0,3,4,4,paper);
+      path(g,'M-7 -9L-3 -13H4L7 -9L0 -3Z',sky,2.3);
       break;
     case 'compass':
-      g.fillStyle = tint || '#c9c3b2';
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 0, 12, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#efe6d2';
-      g.beginPath(); g.arc(0, 0, 8.5, 0, TAU); g.fill();
-      // needle: red north, dark south
-      g.fillStyle = '#c9231a';
-      g.beginPath(); g.moveTo(0, -7); g.lineTo(-2.6, 0); g.lineTo(2.6, 0); g.closePath(); g.fill();
-      g.fillStyle = '#17110c';
-      g.beginPath(); g.moveTo(0, 7); g.lineTo(-2.6, 0); g.lineTo(2.6, 0); g.closePath(); g.fill();
+      dot(g,0,0,13,13);dot(g,0,0,11,11,gold);dot(g,0,0,9,9,paper);
+      path(g,'M-5 7L-2 -2L3 2Z',ink);
+      path(g,'M5 -8L3 2L-2 -2Z',red);
       break;
     case 'map':
-      g.fillStyle = tint || '#e5d9b8';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(-11, -9); g.lineTo(11, -12); g.lineTo(12, 10); g.lineTo(-10, 13);
-      g.closePath(); g.fill(); g.stroke();
-      // dashed trail ending at an X
-      g.strokeStyle = '#8a5a2b';
-      g.lineWidth = 2;
-      g.setLineDash([3, 3]);
-      g.beginPath(); g.moveTo(-7, 8); g.quadraticCurveTo(0, 2, 4, -4); g.stroke();
-      g.setLineDash([]);
-      g.strokeStyle = '#c9231a';
-      g.beginPath();
-      g.moveTo(3, -7); g.lineTo(8, -2);
-      g.moveTo(8, -7); g.lineTo(3, -2);
-      g.stroke();
+      path(g,'M-12 -10L-4 -7L4 -11L12 -9L12 11L4 8L-3 12L-12 9Z',tint || paper,2.3);
+      path(g,'M-4 -7L-3 12M4 -11L4 8',null,1.5,blue);
+      path(g,'M-9 5L-7 4M-4 3L-2 2M2 -5L8 0M2 0L8 -5',null,2,rust);
       break;
     default:
-      g.fillStyle = '#ccc';
-      g.lineWidth = 3;
-      g.beginPath(); g.arc(0, 0, 10, 0, TAU); g.fill(); g.stroke();
+      path(g,'M-12 -8H12V8H-12ZM-12 -8L0 2L12 -8',paper,2.5);
+      dot(g,0,2,3,3,red);
   }
   g.restore();
 }

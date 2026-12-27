@@ -64,6 +64,19 @@ const SFX = (() => {
 
   return {
     unlock,
+    // A stamp, a dry paper snap and the flick of a returning plane.
+    stamp() {
+      tone({ type:'triangle', f0:460, f1:95, t:0.085, vol:0.16 });
+      tone({ type:'sine', f0:930, f1:670, t:0.055, delay:0.035, vol:0.075 });
+    },
+    fold() {
+      noise({ t:0.13, vol:0.12, f:720, f1:4600, q:1.3 });
+      tone({ type:'triangle', f0:320, f1:1080, t:0.14, vol:0.10 });
+    },
+    returnShot() {
+      if (throttled('returnShot', 45)) return;
+      tone({ type:'sine', f0:1450, f1:530, t:0.14, vol:0.1 });
+    },
     shoot() {
       if (throttled('shoot', 40)) return;
       tone({ type: 'triangle', f0: 750 + Math.random() * 250, f1: 320, t: 0.07, vol: 0.09 });

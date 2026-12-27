@@ -90,6 +90,7 @@ async function press(page, key, ms = 40) {
 // The globally installed playwright build and the downloaded browser revision
 // don't always match, so find whatever chromium is actually on disk.
 function findChromium() {
+  if (process.env.PW_EXECUTABLE_PATH) return process.env.PW_EXECUTABLE_PATH;
   const cache = path.join(process.env.HOME || '', 'Library/Caches/ms-playwright');
   const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const fallback = fs.existsSync(localChrome) ? localChrome : null;

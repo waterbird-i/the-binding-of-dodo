@@ -26,42 +26,8 @@ function render() {
 
   drawLetter(ctx);
 
-  // trapdoor
-  if (room.trapdoor) {
-    ctx.save();
-    ctx.translate(room.trapdoor.x, room.trapdoor.y);
-    ctx.fillStyle = '#0c0906';
-    ctx.strokeStyle = PAL.outline;
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.ellipse(0, 0, 26, 18, 0, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = '#3a2c1c';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.ellipse(0, 0, 19, 12, 0, 0, TAU); ctx.stroke();
-    ctx.restore();
-  }
-  // the spiked hatch: same hole, ringed with red spikes and an ominous pulse
-  if (room.trapdoorHard) {
-    const td = room.trapdoorHard;
-    ctx.save();
-    ctx.translate(td.x, td.y);
-    ctx.fillStyle = '#a3271b';
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * TAU;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * 22, Math.sin(a) * 15);
-      ctx.lineTo(Math.cos(a + 0.2) * 32, Math.sin(a + 0.2) * 22.5);
-      ctx.lineTo(Math.cos(a - 0.2) * 32, Math.sin(a - 0.2) * 22.5);
-      ctx.closePath(); ctx.fill();
-    }
-    ctx.fillStyle = '#160806';
-    ctx.strokeStyle = '#7e1a10';
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.ellipse(0, 0, 26, 18, 0, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = 'rgba(201,35,26,' + (0.3 + 0.3 * Math.sin(performance.now() / 220)) + ')';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.ellipse(0, 0, 36, 26, 0, 0, TAU); ctx.stroke();
-    ctx.restore();
-  }
+  if (room.trapdoor) Tidebook.hatchDoor(ctx, room.trapdoor, false);
+  if (room.trapdoorHard) Tidebook.hatchDoor(ctx, room.trapdoorHard, true);
 
   // doors (hidden secret walls draw nothing — the wall looks solid)
   const DOOR_KINDS = { boss: 1, treasure: 1, shop: 1, curse: 1, challenge: 1, secret: 1, devil: 1, sacrifice: 1 };
@@ -159,7 +125,6 @@ function render() {
 
   // projectiles + particles on top
   for (const t of G.tears) drawTear(ctx, t);
-  if (G.floorNum !== 1) for (const s of G.eshots) drawEnemyShot(ctx, s);
   for (const b of G.beams) drawBeam(ctx, b);
   for (const l of G.lasers) {
     if (l.warm > 0) drawLaserLane(ctx, l.x, l.y, l.angle, l.len, l.w, l.du);
@@ -200,8 +165,8 @@ function render() {
     ctx.globalAlpha = 1;
   }
 
-  // Keep the contrasting ink outlines above hit debris on the paper stage.
-  if (G.floorNum === 1) for (const s of G.eshots) drawEnemyShot(ctx,s);
+  // Hostile ink always remains visible above hit debris.
+  for (const s of G.eshots) drawEnemyShot(ctx,s);
 
   // item info cards float above everything else in the room: pedestals,
   // pickups and shop wares all show name + effect when the player is near
@@ -338,8 +303,7 @@ function drawEnemyByType(e) {
     const k = clamp(1 - e.spawnT / (e.spawnMax || 0.55), 0, 1);
     const groundY = e.y + e.r * 0.95;
     ctx.save();
-    ctx.strokeStyle = 'rgba(240,230,210,' + (0.35 + 0.3 * Math.abs(Math.sin(e.anim * 18))) + ')';
-    if (G.floorNum === 1) ctx.strokeStyle = '#2959629e';
+    ctx.strokeStyle = '#2959629e';
     ctx.lineWidth = 3;
     const ringR = e.r * (2.4 - 1.5 * k);
     ctx.beginPath(); ctx.ellipse(e.x, groundY, ringR, ringR * 0.42, 0, 0, TAU); ctx.stroke();
@@ -352,6 +316,8 @@ function drawEnemyByType(e) {
     return;
   }
   drawEnemyCore(e);
+  // Keep contact ink in world units, below shots and off the spawn animation.
+  if (e.hitPop > 0 && e.impact) drawInkImpact(ctx, e);
 }
 
 // Each enemy's art is authored at a fixed reference radius; before drawing we
@@ -462,10 +428,7 @@ function drawRoomPreview(view) {
   const x = space ? clamp((W - width) / 2, space.left, space.right - width) : (W - width) / 2;
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(22,14,9,0.94)';
-  ctx.fillRect(x, y, width, 108);
-  ctx.strokeStyle = '#b19158'; ctx.lineWidth = 2;
-  ctx.strokeRect(x, y, width, 108);
+  Tidebook.panel(ctx, x, y, width, 108);
   ctx.font = 'bold 15px ' + UI_SANS; ctx.fillStyle = '#f5ce7f';
   ctx.fillText(view.title, x + width / 2, y + 16, width - 14);
   const cw = width / view.cards.length;
@@ -496,10 +459,12 @@ function drawRoomPreview(view) {
 
 function renderHUD() {
   const p = G.player;
+  const opacity = Tidebook.hudOpacity(p);
   // on touch the left column slides below the corner buttons (see syncHudTop)
   ctx.save();
   ctx.translate(0, G.hudTop);
-  if (G.floorNum === 1) Tidebook.hud(ctx,p);
+  ctx.globalAlpha *= opacity;
+  Tidebook.hud(ctx,p);
   if (G.floorCurse === 'unknown') {
     // curse of the unknown: the heart row collapses into a single '?'
     drawHeartShape(ctx, 34, 30, 15, '#3a2c22', PAL.outline);
@@ -526,22 +491,17 @@ function renderHUD() {
   // coins
   ctx.save();
   ctx.translate(0, G.hudTop);
-  ctx.fillStyle = '#e7b93c';
-  ctx.strokeStyle = PAL.outline;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(34, 60, 8, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.globalAlpha *= opacity;
+  drawPostCoin(ctx,34,60,0.87);
   ctx.fillStyle = '#efe6d2';
   ctx.font = 'bold 16px ' + UI_SANS;
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText('× ' + p.coins, 48, 61);
-  // bombs
-  ctx.fillStyle = '#232019';
-  ctx.strokeStyle = G.floorNum === 1 ? '#e4c59c' : PAL.outline;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(34, 86, 8, 0, TAU); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = '#c9a437';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(37, 79); ctx.quadraticCurveTo(41, 74, 38, 72); ctx.stroke();
+  // Use the same consumable silhouettes on the HUD and the floor.
+  Sketch.pose(ctx,34,86);
+  ctx.scale(0.68,0.68);
+  drawInkBomb(ctx,null);
+  ctx.restore();
   ctx.fillStyle = '#efe6d2';
   ctx.font = 'bold 16px ' + UI_SANS;
   ctx.fillText('× ' + p.bombs, 48, 87);
@@ -566,6 +526,7 @@ function renderHUD() {
     ctx.font = 'bold 12px ' + UI_SANS;
     ctx.fillText('魂火 ' + ((p.soulSparks || 0) % 3) + ' / 3', 97, 88, 62);
   }
+  ctx.globalAlpha = 1;
   // active item slot: icon in a frame, charge pips underneath
   if (p.active) {
     const ax = 34, ay = 130;
@@ -600,17 +561,13 @@ function renderHUD() {
   }
   ctx.restore();
 
-  // floor name (screen-fixed, so outside the HUD column shift)
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 13px ' + UI_SERIF;
-  ctx.fillStyle = 'rgba(240,230,210,0.5)';
-  if (G.floorNum === 1) {
-    if (!G.enemies.some(e => e.isBoss)) {
-      ctx.fillStyle = '#332634'; ctx.font = 'italic bold 14px ' + UI_SERIF;
-      ctx.fillText('—  01  —', 343, 24);
-    }
-  } else ctx.fillText(FLOOR_NAMES[G.floorNum - 1] || 'BASEMENT', W / 2, H - 18);
+  const boss = G.enemies.find(e => e.isBoss);
+  if (!boss && Math.ceil(p.maxHp / 2) + Math.ceil(p.soulHp / 2) < 11) {
+    ctx.fillStyle = '#332634'; ctx.font = 'italic bold 14px ' + UI_SERIF;
+    ctx.fillText('—  ' + String(G.floorNum).padStart(2, '0') + '  —', 343, 24, 62);
+  }
   if (G.dev) {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#7fbf4a';
@@ -618,40 +575,7 @@ function renderHUD() {
   }
   ctx.restore();
 
-  // boss hp bar
-  const boss = G.enemies.find(e => e.isBoss);
-  if (boss && G.floorNum === 1) Tidebook.bossMeter(ctx,boss);
-  else if (boss) {
-    ctx.save();
-    const bw = 300, bx = W / 2 - bw / 2, by = H - 44;
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(bx - 4, by - 4, bw + 8, 18);
-    ctx.fillStyle = '#5c0f09';
-    ctx.fillRect(bx, by, bw, 10);
-    // Damage lag: a white ghost bar trails the red fill by a fraction of a second
-    // so a big hit reads as a chunk of health coming off, not as the bar quietly
-    // being shorter than last frame. hpLag is advanced in updateEnemies (dt-aware).
-    const ratio = clamp(boss.hp / boss.maxHpRef, 0, 1);
-    const lag = boss.hpLag === undefined ? ratio : boss.hpLag;
-    if (lag > ratio) {
-      ctx.fillStyle = 'rgba(240,230,210,0.55)';
-      ctx.fillRect(bx + bw * ratio, by, bw * (lag - ratio), 10);
-    }
-    ctx.fillStyle = boss.rage ? '#e8452f' : '#c9231a';
-    ctx.fillRect(bx, by, bw * ratio, 10);
-    ctx.strokeStyle = PAL.outline; ctx.lineWidth = 2;
-    ctx.strokeRect(bx, by, bw, 10);
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 15px ' + UI_SERIF;
-    ctx.fillStyle = '#efe6d2';
-    ctx.strokeStyle = 'rgba(12,8,6,0.85)';
-    ctx.lineWidth = 4;
-    const label = boss.name + (boss.rage ? '　【狂暴】' : '');
-    ctx.strokeText(label, W / 2, by - 12);
-    ctx.fillText(label, W / 2, by - 12);
-    ctx.restore();
-  }
-
+  if (boss) Tidebook.bossMeter(ctx, boss);
 }
 
 function renderToast() {
@@ -685,51 +609,9 @@ function toastAlpha() {
   return clamp(Math.min(_toastAge / 0.16, G.toast.t / 0.4), 0, 1);
 }
 
-// floor entry banner: big location name over a dark band, fades in and out
+// floor entry banner: hand-lettered page, letter and route warnings, fades in and out
 function renderFloorIntro() {
   const fi = G.floorIntro;
   const a = clamp(Math.min((fi.max - fi.t) / 0.35, fi.t / 0.6), 0, 1);
-  ctx.save();
-  ctx.globalAlpha = a;
-  if (fi.num === 1 && !fi.hard && !fi.curse) {
-    Tidebook.intro(ctx, a);
-    ctx.restore();
-    return;
-  }
-  const bandY = H / 2 - 125, bandH = 226;
-  const grad = ctx.createLinearGradient(0, bandY, 0, bandY + bandH);
-  grad.addColorStop(0, 'rgba(8,5,3,0)');
-  grad.addColorStop(0.25, 'rgba(8,5,3,0.78)');
-  grad.addColorStop(0.75, 'rgba(8,5,3,0.78)');
-  grad.addColorStop(1, 'rgba(8,5,3,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, bandY, W, bandH);
-
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 40px ' + UI_SERIF;
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = '#0f0a07';
-  ctx.strokeText(fi.name, W / 2, H / 2 - 46);
-  ctx.fillStyle = '#e8dcc0';
-  ctx.fillText(fi.name, W / 2, H / 2 - 46);
-
-  const pen = HANDWRITING[(fi.num - 1) % 5];
-  ctx.font = pen[2] + '20px ' + UI_SERIF;
-  ctx.fillStyle = pen[1];
-  ctx.fillText(FLOOR_LETTERS[fi.num - 1], W / 2, H / 2 - 6, 620);
-  ctx.font = 'bold 16px ' + UI_SERIF;
-  ctx.fillStyle = 'rgba(216,204,176,0.9)';
-  ctx.fillText('第 ' + fi.num + ' 层　/　共 ' + FLOOR_COUNT + ' 层', W / 2, H / 2 + 28);
-  if (fi.hard) {
-    ctx.font = 'bold 17px ' + UI_SERIF;
-    ctx.fillStyle = '#e8452f';
-    ctx.fillText('危险之路　·　敌人更强　宝物翻倍', W / 2, H / 2 + 54);
-  }
-  if (fi.curse) {
-    const c = FLOOR_CURSES[fi.curse];
-    ctx.font = 'bold 17px ' + UI_SERIF;
-    ctx.fillStyle = '#a06be0';
-    ctx.fillText(c.name + '　·　' + c.desc, W / 2, H / 2 + (fi.hard ? 78 : 54));
-  }
-  ctx.restore();
+  Tidebook.intro(ctx, a, fi);
 }

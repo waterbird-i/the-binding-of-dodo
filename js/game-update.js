@@ -43,15 +43,11 @@ function updatePlay(dt) {
   if (il > 1) { ix /= il; iy /= il; }
   const startX = p.x, startY = p.y;
   const ms = p.moveSpeed + rageSpeedAdd(p);
-  p.vx += (ix * ms - p.vx) * Math.min(1, dt * 11);
-  p.vy += (iy * ms - p.vy) * Math.min(1, dt * 11);
-  p.x += p.vx * dt;
-  p.y += p.vy * dt;
-  // dodo wings: flying ignores rocks and other floor obstacles
-  collideWithRoom(p, G.room, p.flight);
+  movePlayer(p, G.room, ix * ms, iy * ms, dt);
   updateDodoWalk(p, p.x - startX, p.y - startY, dt);
   if (p.flight) p.flap += dt * (p.moving ? 13 : 8);
-  p.fireCd -= dt;
+  const cooldown = Math.max(0, p.fireCd);
+  p.fireCd = Math.max(0, cooldown - dt);
   p.invuln = Math.max(0, p.invuln - dt);
   p.hurtFlash = Math.max(0, p.hurtFlash - dt);
   p.blink = Math.max(0, p.blink - dt);
@@ -63,25 +59,40 @@ function updatePlay(dt) {
   updateRage(p, dt);
 
   // --- fire input ---
+  if (p.laser || (bufferedShot && cooldown > bufferedShot.remaining + 1e-9)) clearBufferedShot();
   let fd = null;
   if (fireStack.length) fd = FIRE_DIRS[fireStack[fireStack.length - 1]];
   if (touch.fire) fd = touch.fire;
+  if (bufferedShot) fd = bufferedShot.dir;
   if (fd) { p.aimX = fd[0]; p.aimY = fd[1]; }
   else if (il > 0.1) { p.aimX = ix / (il || 1); p.aimY = iy / (il || 1); }
   // Brimstone: holding the fire key charges the laser; it releases on its own
   // the moment the charge completes. Letting go early bleeds the charge away.
   if (p.laser) {
-    if (fd && p.fireCd <= 0) {
-      p.laserCharge += dt;
-      if (p.laserCharge >= laserChargeTime(p)) {
+    if (fd && cooldown < dt) {
+      // Only the part after cooldown charges the beam. Carry any overshoot
+      // into the next cooldown so held fire never loses a frame per cycle.
+      const need = laserChargeTime(p);
+      p.laserCharge += dt - cooldown;
+      if (p.laserCharge + 1e-9 >= need) {
+        const remainder = Math.max(0, p.laserCharge - need);
         p.laserCharge = 0;
         fireBrimstone(G, fd[0], fd[1]);
+        p.fireCd = Math.max(0, p.fireCd - remainder);
       }
     } else if (p.laserCharge > 0) {
       p.laserCharge = Math.max(0, p.laserCharge - dt * 4);
     }
-  } else if (fd && p.fireCd <= 0) {
+  } else if (fd && (cooldown < dt - 1e-9 || (bufferedShot && cooldown <= dt + 1e-9))) {
+    // Fire once within [now, now+dt). Carry the unused part of the frame
+    // into the next interval, but never accumulate credit while idle.
+    // Even at maximum rage the shortest interval (40 ms) exceeds a frame.
     spawnPlayerTears(G, fd[0], fd[1]);
+    p.fireCd = Math.max(0, p.fireCd - (dt - cooldown));
+    clearBufferedShot();
+  } else if (bufferedShot) {
+    bufferedShot.remaining -= dt;
+    if (bufferedShot.remaining < -1e-9) clearBufferedShot();
   }
 
   if (G.state !== 'play') return;

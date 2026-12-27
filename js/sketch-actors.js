@@ -109,6 +109,219 @@ const Sketch = (() => {
     g.restore();
   }
 
+  // The inkwell's bladder fills over the 0.9 s wind-up. Its cork lifts and
+  // its nozzle opens at the bullet origin. Gold fins mark the homing variant.
+  function spitter(g,e) {
+    const k = clamp(e.charge / 0.9,0,1), t = e.anim;
+    const glaze = e.flash > 0 ? white : '#3e798a';
+    const trim = e.homingShots ? '#ffbd4e' : '#ace4cb';
+    pose(g,e.x,e.y);
+    shadow(g,0,19,15);
+    g.translate(0,Math.sin(t*6)*2.8*(1-k));
+    for (const s of [-1,1]) {
+      pose(g,s*11,-2);
+      g.scale(s,1);
+      g.rotate(0.4*Math.sin(t*20)+0.25*k);
+      path(g,'M0 -2L12 -11L11 -3L7 -2L9 1L4 5L0 4Z',trim,2.3);
+      path(g,'M0 1L8 -5',null,1.3);
+      g.restore();
+    }
+    pose(g,0,-13-5*k,0.12*Math.sin(t*8));
+    path(g,'M-6 1L-8 -9L5 -10L6 1Z','#dba966',2.3);
+    path(g,'M-4 -8L-4 -6M2 -7L3 -5',null,1.4,'#7d4634');
+    g.restore();
+    g.scale(1+0.16*k,1+0.07*k);
+    path(g,'M-6 -12L6 -13C9 -8 17 -7 15 5Q13 16 1 16C-17 17 -21 -2 -6 -12Z',glaze,2.7);
+    path(g,'M-12 1Q-8 7 2 4Q9 2 13 -1Q13 13 2 14Q-11 15 -12 1Z',k>0.75 ? red : '#293658');
+    path(g,'M-8 -16L8 -17L9 -12L-8 -11Z',trim,2);
+    path(g,'M-12 -3Q-11 -6 -8 -7M11 0L10 2',null,2,white);
+    dot(g,0,-4,8,7,ink);
+    dot(g,0,-4,6.1,5.2,k>0.72 ? '#ffb455' : white);
+    dot(g,e.eyeX,-4+e.eyeY,2.5,2.8);
+    dot(g,e.eyeX-1,-5+e.eyeY,0.9,0.9,white);
+    dot(g,0,7,5+3*k,3.3+4.8*k);
+    dot(g,0,7,3.3+3*k,1.8+4.3*k,k ? red : trim);
+    dot(g,0,7,2+2*k,1+3.4*k,k>0.86 ? white : ink);
+    if (k>0.72) path(g,'M-10 -18l-4 -5M9 -20l4 -6M13 -16l5 -2',null,2.2,red);
+    g.restore();
+  }
+
+  // A four-way cancelling stamp. Keep each brass nib exactly on its shot ray.
+  function sentry(g,e) {
+    const k = clamp(e.charge / 0.7,0,1);
+    pose(g,e.x,e.y);
+    shadow(g,0,17,21);
+    path(g,'M-20 15L-14 -2L15 -2L20 15L14 18L-16 18Z','#4d4349',2.6);
+    path(g,'M-16 13L-11 2L13 1L16 13Z','#daa25e',1.7);
+    pose(g,0,0,e.spin);
+    for (let i=0; i<4; i++) {
+      pose(g,3*k,0);
+      path(g,'M5 -7L15 -5L20 0L15 6L5 7L9 0Z',e.flash>0 ? white : '#e8b96e',2.3);
+      path(g,'M9 0L18 0L13 4Z','#99513e');
+      path(g,'M13 -4L13 4',null,1.6);
+      if (k>0) {
+        g.globalAlpha *= k;
+        path(g,'M22 -3L26 0L22 3',null,2.4,red);
+      }
+      g.restore();
+      g.rotate(Math.PI/2);
+    }
+    g.restore();
+    path(g,'M-12 -6L-5 -13L7 -12L13 -4L11 7L3 12L-8 10L-13 3Z',e.flash>0 ? white : '#b84734',2.6);
+    dot(g,0,0,9,8.5);
+    dot(g,0,0,6+1.5*k,5+2*k,k>0 ? '#ff782e' : '#ecdba5');
+    dot(g,0,0,2.5+2*k,4,k>0.78 ? white : ink);
+    path(g,'M-9 -6L-6 -9',null,1.5,white);
+    g.restore();
+  }
+
+  // Flying red wax bomb with a sparking fuse and perforated stamp wings.
+  function boomfly(g,e) {
+    const t = e.anim, flare = Math.sin(t*30);
+    pose(g,e.x,e.y);
+    shadow(g,0,15,11);
+    g.translate(0,Math.sin(t*9)*1.7);
+    g.rotate(clamp(e.vx*0.0018,-0.25,0.25));
+    for (const s of [-1,1]) {
+      pose(g,s*8,-2);
+      g.scale(s,1);
+      g.rotate(Math.sin(t*26)*0.53);
+      path(g,'M0 0L10 -10L13 -8L12 -5L15 -4L13 -1L15 1L11 4L3 6Z',white,2);
+      path(g,'M3 0L10 -5L11 0L4 3Z','#dba15b');
+      g.restore();
+    }
+    path(g,'M-4 -8L-4 -14L3 -15L4 -9ZM-1 -13Q-1 -22 6 -19','#59565e',2.3);
+    pose(g,6,-19,t*5);
+    g.scale(1+flare*0.15,1+flare*0.15);
+    path(g,'M0 -6L1 -2L5 -3L3 0L6 3L1 2L-1 6L-2 1L-6 0L-2 -2Z','#ffd454',1.4,red);
+    g.restore();
+    path(g,'M-12 1Q-13 -9 -4 -11Q8 -14 12 -3Q15 9 4 12Q-10 15 -12 1Z',e.flash>0 ? white : red,2.5);
+    path(g,'M-9 4Q-2 10 10 2Q6 14 -5 10Z','#9a2c36');
+    path(g,'M-7 -5L-4 -7',null,1.7,white);
+    path(g,'M-6 -1L6 5M-5 6L5 -2',null,3.3);
+    dot(g,0,2,2.1,2.1,flare>0 ? white : '#ffb03f');
+    g.restore();
+  }
+
+  // A walking bundle of undelivered letters. At first death the loose sheets
+  // fold back into a stack, visibly counting down to the second life.
+  function globin(g,e) {
+    const t = e.anim, step = Math.sin(t*10);
+    const paper = e.flash>0 ? white : '#a5d4bc';
+    pose(g,e.x,e.y);
+    shadow(g,0,16,18);
+    if (e.pile>0) {
+      const k = clamp(1-e.pile/2.2,0,1);
+      for (let i=0; i<3; i++) {
+        const s = i-1;
+        pose(g,s*(1-k)*9,10-i*(1+4*k),s*(0.52*(1-k)+0.06));
+        path(g,'M-13 -4L13 -5L14 4L-12 5Z',i===1 ? white : paper,2);
+        path(g,'M-12 -3L0 2L12 -4',null,1.3);
+        g.restore();
+      }
+      dot(g,0,10-2*(1+4*k),3+k,3+k,red);
+      g.beginPath();
+      g.arc(0,0,19,-Math.PI/2,TAU*k-Math.PI/2);
+      g.strokeStyle = '#ae4029'; g.lineWidth = 2.6; g.stroke();
+      g.restore();
+      return;
+    }
+    for (const s of [-1,1]) {
+      pose(g,7*s,9,s*step*0.5);
+      path(g,'M0 0L0 7L5 7',null,4);
+      g.restore();
+    }
+    g.rotate(step*0.09);
+    g.translate(0,-1.8*Math.abs(step));
+    path(g,'M-14 -3L11 -7L15 8L3 13L-12 9Z','#638d83',2.4);
+    path(g,'M-16 -2L13 -5L11 6L-12 8Z',white,2.3);
+    path(g,'M-16 -8L10 -12L16 -1L-11 4Z',paper,2.2);
+    path(g,'M-13 -3L-19 -16L6 -21L15 -15L15 -2L1 2Z',paper,2.5);
+    path(g,'M-17 -15L-2 -9L12 -16M5 -20L6 -13L14 -15',null,1.6);
+    path(g,'M-12 -9L-4 -7Q-10 -1 -12 -9M2 -7L11 -12Q10 -3 2 -7',ink,1.5);
+    if (e.reforms) {
+      path(g,'M-3 -1L-2 10',null,3.1,'#976238');
+      dot(g,-2,4,5,5);
+      dot(g,-2,4,3.6,3.6,red);
+      dot(g,-3,3,1,1,white);
+    } else path(g,'M-6 0L-1 2L-5 4L2 7L0 11',null,2.3,red);
+    g.restore();
+  }
+
+  function knightShield(g,face) {
+    pose(g,0,0,face);
+    path(g,'M5 -17L16 -13L22 0L16 13L5 17L10 6L10 -6Z','#d69a41',2.4);
+    path(g,'M10 -12L15 -9L19 0L14 10L10 12L14 1Z','#fff0b8');
+    path(g,'M11 0L16 -5L21 0L16 5Z',red,1.8);
+    g.restore();
+  }
+
+  function knight(g,e) {
+    const step = Math.sin(e.anim*8);
+    // Zero is a valid vertical component when the shield points left or right.
+    const dy = e.faceY ?? 1, dx = e.faceX ?? 0;
+    const face = Math.atan2(dy,dx);
+    pose(g,e.x,e.y);
+    shadow(g,0,17,17);
+    if (dy<0) knightShield(g,face);
+    for (const s of [-1,1]) {
+      pose(g,s*6,12+step*2*s);
+      path(g,'M-4 -3L3 -3L6 4L-5 4Z','#716678',2.2);
+      g.restore();
+    }
+    g.translate(0,-Math.abs(step)*1.6);
+    path(g,'M-11 0L11 -2L13 11L1 14L-12 10Z','#334a5c',2.5);
+    path(g,'M-10 3L0 9L10 3M0 10L0 14',null,1.8,'#deb066');
+    pose(g,0,-15,step*0.16);
+    path(g,'M-1 0Q-2 -13 15 -12L9 -7L13 -6L2 -1Z',red,2.2);
+    g.restore();
+    path(g,'M-14 -10L-2 -19L11 -14L15 -4L10 5L-1 7L-13 2Z',e.flash>0 ? white : '#658ca0',2.7);
+    path(g,'M-12 -10L-2 -17L-4 -11L-9 -7Z','#bfe0dc');
+    path(g,'M-1 -17L0 -8M-13 -8L-1 -5L13 -10L10 -1L0 3L-12 -2Z',ink,1.8);
+    for (const s of [-1,1]) dot(g,s*4.7+2*dx,-3+dy,1.3,2.4,'#ffce70');
+    path(g,'M-2 -7L1 -7L2 4L-1 6Z','#d5ab68',1.3);
+    g.restore();
+    if (dy>=0) {
+      pose(g,e.x,e.y);
+      knightShield(g,face);
+      g.restore();
+    }
+  }
+
+  // The sorting lens opens over the 0.75 s telegraph and stays fully lit
+  // during emission. Its optic is centred on the actual beam origin.
+  function vis(g,e) {
+    const active = e.charging>0;
+    const k = active ? clamp((1.35-e.charging)/0.75,0,1) : 0;
+    const t = e.anim, casing = e.flash>0 ? white : '#9676b2';
+    pose(g,e.x,e.y);
+    shadow(g,1,17,18);
+    for (const s of [-1,1]) {
+      pose(g,s*8,7,s*(active ? 0.6 : Math.sin(t*5)*0.32));
+      g.scale(s,1);
+      path(g,'M-3 0L4 -2L10 11L1 8L-4 11Z',casing,2.3);
+      g.restore();
+    }
+    if (!active) g.translate(0,Math.sin(t*5)*1.8);
+    path(g,'M-16 0L-19 -13L-7 -10L0 -21L7 -10L20 -14L15 2L8 13L-7 14Z',casing,2.7);
+    path(g,'M-16 -10L-8 -6L-13 -3ZM0 -16L-3 -10L3 -10ZM10 -6L16 -10L14 -3Z','#ffdf92');
+    dot(g,0,0,14,14);
+    dot(g,0,0,11.6,11.6,'#edb766');
+    dot(g,0,0,9.4,9.4);
+    dot(g,0,0,8.2,active ? 8.2 : 5.5,active ? '#bf81f5' : '#f4defa');
+    dot(g,0,0,3+4*k,5+2*k,active ? '#693085' : ink);
+    if (active) {
+      dot(g,0,0,1+4*k,1+4*k,white);
+      pose(g,0,0,t*3);
+      for (let i=0; i<4; i++) {
+        path(g,'M0 -19L-2 -14L0 -10L2 -14Z',white,1.5,'#743794');
+        g.rotate(Math.PI/2);
+      }
+      g.restore();
+    } else dot(g,-3,-3,1.7,1.7,white);
+    g.restore();
+  }
+
   // Gluttono is a dog-eared book that has already swallowed half the story.
   // The covers hinge apart on a spit. A bookmark counts its remaining hops.
   function gluttono(g,e) {
@@ -156,8 +369,19 @@ const Sketch = (() => {
     shadow(g,0,11,t.r * 0.72);
     g.rotate(Math.atan2(t.vy || 0,t.vx || 0));
     g.scale(t.r/6,t.r/6);
-    path(g,'M-12 0C-4 -2 0 -10 5 -4C12 6 -3 9 -12 0Z',t.color || '#4bbac3',1.9,'#213341');
-    dot(g,1,-2,2,1.45,white);
+    if (t.reply) {
+      // A folded plane marks both returned mail and redirected enemy shots.
+      path(g,'M-15 -2L-10 -2M-12 2L-8 2',null,1.35,'#256779');
+      path(g,'M-9 -7L10 0L-7 7L-4 0Z',white,1.9,'#183750');
+      path(g,'M-4 0L8 0L-7 6Z','#71cee2',1.3,'#183750');
+      path(g,'M-4 0L-2 6L1 3L7 0Z','#2e7996',1.2,'#183750');
+    } else if (t.crit) {
+      path(g,'M-14 0L-4 -2L-1 -7L2 -3L8 0L2 3L-1 7L-4 2Z','#ffc03c',1.9,'#492634');
+      path(g,'M-7 0L-2 -1L-1 -4L0 -1L4 0L0 1L-1 4L-2 1Z',white);
+    } else {
+      path(g,'M-12 0C-4 -2 0 -10 5 -4C12 6 -3 9 -12 0Z',t.color || '#4bbac3',1.9,t.outline || '#213341');
+      dot(g,1,-2,2,1.45,white);
+    }
     g.restore();
   }
   function shot(g,s) {
@@ -165,11 +389,12 @@ const Sketch = (() => {
     shadow(g,0,11,s.r*0.72);
     dot(g,0,0,s.r+2,s.r+2,ink);
     dot(g,0,0,s.r+0.35,s.r+0.35,white);
-    dot(g,0,0,s.r-1,s.r-1,'#e93122');
+    dot(g,0,0,s.r-1,s.r-1,s.du ? '#5361cf' : '#e93122');
     g.scale(s.r/6,s.r/6);
     path(g,'M-2 0L0 -3L2 0L0 3Z',white);
     g.restore();
   }
 
-  return { path, dot, pose, shadow, snap, frog, moth, gluttono, tear, shot };
+  return { path, dot, pose, shadow, snap, frog, moth, spitter, sentry, boomfly,
+    globin, knight, vis, gluttono, tear, shot };
 })();

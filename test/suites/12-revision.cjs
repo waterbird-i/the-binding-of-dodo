@@ -34,6 +34,11 @@ module.exports = async ({ page }) => {
         boss.x === x && boss.y === y && p.hp === (radius < 80 ? 4 : 6)) matched++;
     }
     out.slam = matched === 24;
+    out.knight = [-1, 1].every(faceX => {
+      const k = { type: 'knight', faceX, faceY: 0 };
+      return knightBlocksTear(k, -faceX, 0) && !knightBlocksTear(k, faceX, 0) &&
+        !knightBlocksTear(k, 0, -1) && !knightBlocksTear(k, 0, 1);
+    });
     Object.assign(p, { x: 620, y: 300, hp: 6, invuln: 0 });
     const mob = makeEnemy('gaper', 440, 300, 1);
     const contact = makeEnemy('gaper', p.x, p.y, 1);
@@ -84,12 +89,48 @@ module.exports = async ({ page }) => {
     return out;
   });
   ok('移动锁点、实线圆与八向 79 / 80 / 81 像素判定一致', combat.slam);
+  ok('骑士朝左或朝右时只挡正面，背后与上下两侧均能命中', combat.knight);
   ok('寒冬独立计时 5 秒，停接触、主副招及预热，减速正常结束', combat.freeze);
   ok('施放后生成的敌人仍移动', combat.newEnemy);
   ok('寒冬期间已发射的子弹仍会命中', combat.shots);
   ok('解冻后从冻结前的动作和预热继续', combat.thaw);
   ok('主动替换等待确认，走开取消，换回保留充能且不重复计数', combat.wait && combat.cancel && combat.swap);
   ok('脚下出口须离开再踏入', combat.hatch);
+
+  section('挑战房波次');
+  const waves = await page.evaluate(() => {
+    G.pendingSeedStr = 'DODO00088'; startRun();
+    const room = makeRoom(1, 0, 'challenge');
+    room.cleared = false; room.challengeStarted = true;
+    let repeat = true, safe = true, distinct = true;
+    function spawn(remaining, x, y) {
+      room.challengeWaves = remaining;
+      Object.assign(G.player, { x, y });
+      G.enemies = [];
+      spawnChallengeWave(room);
+      safe = safe && G.enemies.length >= 3 + Math.floor(G.floorNum / 3) && G.enemies.length <= 8 &&
+        G.enemies.every((a, i) => dist(x, y, a.x, a.y) >= 170 && !pointHitsRock(room, a.x, a.y) &&
+          G.enemies.slice(i + 1).every(b => dist(a.x, a.y, b.x, b.y) >= a.r + b.r));
+      return JSON.stringify(G.enemies);
+    }
+    for (const depth of [1, 6, 12]) for (let seed = 1; seed <= 32; seed++) {
+      G.floorNum = depth; room.seed = seed;
+      const first = spawn(1, W / 2, H / 2), second = spawn(0, W / 2, H / 2);
+      distinct = distinct && first !== second;
+      repeat = repeat && first === spawn(1, W / 2, H / 2) && second === spawn(0, W / 2, H / 2);
+      const types = G.enemies.map(e => e.type).join(',');
+      spawn(0, FLOOR_X + 40, H / 2);
+      repeat = repeat && types === G.enemies.map(e => e.type).join(',');
+    }
+    const expected = JSON.stringify(G.enemies);
+    enterRoom(room, 'W');
+    const reentry = expected === JSON.stringify(G.enemies);
+    startRun();
+    return { repeat, safe, distinct, reentry };
+  });
+  ok('挑战房两波各自可复现，玩家移动只改变落位', waves.repeat && waves.distinct);
+  ok('挑战房保持刷怪数，出生避开玩家和其他敌人', waves.safe);
+  ok('传送离开再进入挑战房时重开当前波次', waves.reentry);
 
   section('落弹、激光与飞行状态');
   const areas = await page.evaluate(() => {

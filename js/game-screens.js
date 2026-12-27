@@ -16,7 +16,7 @@ function renderMenu() {
   if (ctx.roundRect) ctx.roundRect(dr.x, dr.y, dr.w, dr.h, 9);
   else ctx.rect(dr.x, dr.y, dr.w, dr.h);
   const diffHot = G.hover.kind === 'diff';
-  ctx.fillStyle = diffHot ? 'rgba(44,34,20,0.85)' : 'rgba(28,22,16,0.72)';
+  ctx.fillStyle = diffHot ? '#13303b' : '#152e3be0';
   ctx.fill();
   ctx.strokeStyle = diffHot ? 'rgba(244,208,63,0.8)' : 'rgba(200,170,120,0.35)';
   ctx.lineWidth = diffHot ? 2.5 : 1.5;
@@ -370,7 +370,7 @@ function renderPause() {
   // Only the world behind the sheet is still brightening down: the sheet itself
   // slides up at full opacity, so the readout is legible on the very first frame
   // (a whole-overlay fade made the panel a ghost for its first ~9 frames).
-  ctx.fillStyle = 'rgba(8,6,4,' + (0.68 * inK).toFixed(3) + ')';
+  ctx.fillStyle = 'rgba(14,25,38,' + (0.74 * inK).toFixed(3) + ')';
   ctx.fillRect(0, 0, W, H);
   ctx.translate(0, (1 - inK) * 12);
   ctx.textAlign = 'center';
@@ -419,20 +419,17 @@ function renderPause() {
   const lw = 432, lx = showBoard ? 44 : (W - lw) / 2;
   const px = lx + 26, py = boxY + 34;
   const rx = 500, rw = 416;
-  ctx.fillStyle = 'rgba(20,14,10,0.72)';
-  ctx.strokeStyle = '#3b2c1d';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.rect(lx, boxY, lw, boxH); ctx.fill(); ctx.stroke();
-  if (showBoard) { ctx.beginPath(); ctx.rect(rx, boxY, rw, boxH); ctx.fill(); ctx.stroke(); }
+  Tidebook.panel(ctx, lx, boxY, lw, boxH);
+  if (showBoard) Tidebook.panel(ctx, rx, boxY, rw, boxH);
 
   ctx.font = 'bold 15px ' + UI_SANS;
   ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(232,220,192,0.55)';
+  ctx.fillStyle = '#ffdb91';
   const curseTag = G.floorCurse ? '　·　' + FLOOR_CURSES[G.floorCurse].name : '';
   ctx.fillText(FLOOR_NAMES[G.floorNum - 1] + '　第 ' + G.floorNum + ' / ' + FLOOR_COUNT + ' 层' + curseTag, px, py - 8, 380);
   // 难度与楼层分行，给窄屏的放大字体留出行距。
   ctx.font = '13px ' + UI_SANS;
-  ctx.fillStyle = 'rgba(200,186,158,0.6)';
+  ctx.fillStyle = '#c8ded4';
   ctx.fillText('难度 ' + diffDef().label, px, py + 14);
   // 恢复字体：下面的属性行沿用当前 canvas 字体，不还原会把整张表缩成 13px
   ctx.font = 'bold 15px ' + UI_SANS;
@@ -476,6 +473,7 @@ function renderPause() {
     '　时间 ' + fmtTime(G.stats.time) + '　种子 ' + G.seedStr, lx + lw / 2, py + 47 + rows.length * rowH, lw - 26);
 
   if (showBoard) renderLeaderboardPanel(rx, py, rw);
+  else drawFoldGuide(ctx);
 
   // Taken items: every icon, no names — wrapped and shrunk so any count fits.
   // Hovering one names it. This panel is the only place a build can be inspected,
@@ -510,7 +508,7 @@ function renderPause() {
 
   ctx.textAlign = 'center';
   ctx.font = 'bold 19px ' + UI_SERIF;
-  ctx.fillStyle = Math.sin(G.pauseAnim * 4) > -0.3 ? '#efe6d2' : 'rgba(239,230,210,0.3)';
+  ctx.fillStyle = '#f8edd7';
   ctx.fillText(IS_TOUCH
     ? '点击屏幕继续　·　切换窗口会自动暂停'
     : '按 P 继续　·　按 I 看解锁图鉴　·　切换窗口会自动暂停', W / 2, H - 46);

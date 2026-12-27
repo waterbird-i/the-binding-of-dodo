@@ -183,7 +183,10 @@ function updateBossAI(G, e, dt) {
   // one-shot kill from above half health lands on 0, which is a death, not a rage.
   const wasRage = e.rage;
   e.rage = e.hp > 0 && e.hp <= e.maxHpRef * 0.5;
-  if (e.rage && !wasRage) { SFX.roar(); G.shake = Math.max(G.shake, 9); }
+  if (e.rage && !wasRage) {
+    SFX.roar(); G.shake = Math.max(G.shake, 9);
+    sendUrgentLetter(G, e);
+  }
 
   if (e.state === 'idle') {
     e.t -= dt;

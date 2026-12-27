@@ -61,7 +61,10 @@ function makeEnemy(type, x, y, depth = 1) {
   return { ...base, r: 14, hp: 10 * hpScale, speed: 60 * spMul };
 }
 
-function damageEnemy(G, e, dmg, kvx, kvy, reply = false) {
+function damageEnemy(G, e, dmg, kvx, kvy, reply = false, crit = false) {
+  // Match the drawn contact point to the incoming shot, independently of knockback.
+  const speed = Math.hypot(kvx, kvy) || 1;
+  e.impact = { x: kvx / speed, y: kvy / speed, crit, reply };
   if (e._hp0 === undefined) e._hp0 = e.hp;   // full hp at first blood, for the execute threshold
   e.hp -= dmg;
   e.flash = 0.08;
@@ -70,9 +73,8 @@ function damageEnemy(G, e, dmg, kvx, kvy, reply = false) {
   if (!e.isBoss) {
     e.hitstop = HITSTOP_HIT;   // only the struck enemy freezes; bosses shrug it off
     const kn = (e.flying ? 40 : 26) * (G.player.knockMul || 1);
-    const kl = Math.hypot(kvx, kvy) || 1;
-    e.knockX += (kvx / kl) * kn * 4;
-    e.knockY += (kvy / kl) * kn * 4;
+    e.knockX += e.impact.x * kn * 4;
+    e.knockY += e.impact.y * kn * 4;
   }
   // 生气 dodo: every landed hit feeds the meter (kills and pain feed it too)
   if (G.player.charId === 'rage') {
@@ -373,6 +375,7 @@ function addEnemyTear(G, x, y, a, sp, r, dmg, opts) {
 }
 
 function updateEnemyShots(G, dt) {
+  if (dt <= 0) return;
   const p = G.player;
   for (const s of G.eshots) {
     // tracking shots steer toward the player for a limited time
@@ -393,6 +396,7 @@ function updateEnemyShots(G, dt) {
       s.vx += Math.cos(a) * s.curve * dt;
       s.vy += Math.sin(a) * s.curve * dt;
     }
+    if (s.dead || (G.fold && returnAcrossFold(G, s, dt))) continue;
     s.x += s.vx * dt; s.y += s.vy * dt;
     const hitW = s.x < FLOOR_X + 4 || s.x > FLOOR_X + FLOOR_W - 4;
     const hitH = s.y < FLOOR_Y + 4 || s.y > FLOOR_Y + FLOOR_H - 4;
@@ -414,6 +418,7 @@ function updateEnemyShots(G, dt) {
     }
   }
   G.eshots = G.eshots.filter(s => !s.dead);
+  if (G.fold && G.state === 'play') updateFold(G, dt);
 }
 
 // ---- sustained enemy lasers (Vis + late-game bosses) ----

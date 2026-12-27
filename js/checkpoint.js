@@ -220,7 +220,7 @@ function resumeCheckpoint() {
     floor: { rooms: s.rooms, start: s.rooms[s.start], hard: s.hard, depth: s.floorNum, name: FLOOR_NAMES[s.floorNum - 1] },
     room: current, floorCurse: s.curse, floorDamage: s.floorDamage,
     safePoint: { room: current, x: s.player.x, y: s.player.y }, checkpointPending: false,
-    floorIntro: null, letter: null, bossFightHurt: false, deathSource: null,
+    floorIntro: null, letter: null, fold: null, bossFightHurt: false, deathSource: null,
     dumateOffer: null, dumateExec: null, dumateWin: false, dumatePreTime: 0,
     shake: 0, freeze: 0, fadeT: 0, hurtT: 0, enemies: [], tears: [], eshots: [], beams: [],
     lasers: [], particles: [], orbits: [], familiars: [], liveBombs: [],

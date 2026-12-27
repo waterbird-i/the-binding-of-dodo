@@ -374,360 +374,19 @@ function drawDodoWings(g, o, headColor) {
   }
 }
 
-// ================= TEARS =================
-function drawTear(g, t) {
-  if (THEME_DEPTH === 1) return Sketch.tear(g,t);
-  g.save();
-  // shadow on floor
-  g.fillStyle = 'rgba(0,0,0,0.22)';
-  g.beginPath(); g.ellipse(t.x, t.y + 14, t.r * 0.9, t.r * 0.4, 0, 0, TAU); g.fill();
-  // tear body
-  g.fillStyle = t.color || PAL.tear;
-  g.strokeStyle = t.outline || PAL.tearOutline;
-  g.lineWidth = 2.5;
-  g.beginPath(); g.arc(t.x, t.y, t.r, 0, TAU); g.fill(); g.stroke();
-  // highlight
-  g.fillStyle = 'rgba(255,255,255,0.85)';
-  g.beginPath(); g.arc(t.x - t.r * 0.35, t.y - t.r * 0.35, t.r * 0.28, 0, TAU); g.fill();
-  g.restore();
-}
-
-function drawEnemyShot(g, s) {
-  if (THEME_DEPTH === 1) return Sketch.shot(g,s);
-  g.save();
-  g.fillStyle = 'rgba(0,0,0,0.22)';
-  g.beginPath(); g.ellipse(s.x, s.y + 12, s.r * 0.9, s.r * 0.4, 0, 0, TAU); g.fill();
-  // s.du：dumate 的弹幕用它本体的蓝紫配色，其余敌弹保持血红
-  g.fillStyle = s.du ? '#8f9df5' : '#b3241a';
-  g.strokeStyle = s.du ? '#4552c9' : '#5c0f09';
-  g.lineWidth = 2.5;
-  g.beginPath(); g.arc(s.x, s.y, s.r, 0, TAU); g.fill(); g.stroke();
-  g.fillStyle = s.du ? 'rgba(228,234,255,0.85)' : 'rgba(255,160,150,0.8)';
-  g.beginPath(); g.arc(s.x - s.r * 0.3, s.y - s.r * 0.3, s.r * 0.25, 0, TAU); g.fill();
-  g.restore();
-}
-
-// ================= ENEMIES =================
-function drawGaper(g, e) {
-  if (THEME_DEPTH === 1) return Sketch.snap(g,e);
-  const bob = Math.abs(Math.sin(e.anim * 6)) * 2;
-  g.save();
-  g.translate(e.x, e.y);
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(0, 22, 18, 7, 0, 0, TAU); g.fill();
-  g.translate(0, -bob);
-  g.lineCap = 'round';
-
-  // shuffling legs
-  const swing = Math.sin(e.anim * 6) * 5;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 5;
-  g.beginPath();
-  g.moveTo(-6, 8); g.lineTo(-6 + swing, 20);
-  g.moveTo(6, 8); g.lineTo(6 - swing, 20);
-  g.stroke();
-
-  // body blob
-  const skin = e.flash > 0 ? '#ffffff' : PAL.gaper;
-  g.fillStyle = skin;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  g.beginPath(); g.ellipse(0, 2, 13, 11, 0, 0, TAU); g.fill(); g.stroke();
-
-  // head
-  g.beginPath(); g.ellipse(0, -14, 18, 17, 0, 0, TAU); g.fill(); g.stroke();
-
-  // hollow black eyes (dripping)
-  g.fillStyle = '#141010';
-  g.beginPath();
-  g.ellipse(-7, -17, 4.5, 6, 0, 0, TAU);
-  g.ellipse(7, -17, 4.5, 6, 0, 0, TAU);
-  g.fill();
-  // gaping mouth with blood
-  g.fillStyle = '#4a0d08';
-  g.beginPath(); g.ellipse(0, -4, 6.5, 7.5, 0, 0, TAU); g.fill();
-  g.strokeStyle = PAL.outline; g.lineWidth = 2.5; g.stroke();
-  g.fillStyle = PAL.blood;
-  g.beginPath();
-  g.moveTo(-5, -1); g.quadraticCurveTo(-4, 6, -6, 9); g.quadraticCurveTo(-8, 5, -8, 0);
-  g.closePath(); g.fill();
-  g.restore();
-}
-
-function drawFly(g, e) {
-  if (THEME_DEPTH === 1) return Sketch.moth(g,e);
-  const bz = Math.sin(e.anim * 14) * 3;
-  g.save();
-  g.translate(e.x, e.y + bz);
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.beginPath(); g.ellipse(0, 16 - bz, 8, 3.5, 0, 0, TAU); g.fill();
-  // wings
-  const wf = Math.sin(e.anim * 40) * 0.6;
-  g.fillStyle = 'rgba(220,225,235,0.75)';
-  g.strokeStyle = 'rgba(40,40,50,0.8)';
-  g.lineWidth = 1.5;
-  g.save(); g.rotate(-0.5 + wf);
-  g.beginPath(); g.ellipse(-9, -6, 8, 4, -0.5, 0, TAU); g.fill(); g.stroke();
-  g.restore();
-  g.save(); g.rotate(0.5 - wf);
-  g.beginPath(); g.ellipse(9, -6, 8, 4, 0.5, 0, TAU); g.fill(); g.stroke();
-  g.restore();
-  // body
-  g.fillStyle = e.flash > 0 ? '#fff' : '#2b2622';
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 3;
-  g.beginPath(); g.arc(0, 0, 8.5, 0, TAU); g.fill(); g.stroke();
-  // red eyes
-  g.fillStyle = '#c92f1f';
-  g.beginPath(); g.arc(-3, -1, 2.2, 0, TAU); g.arc(3, -1, 2.2, 0, TAU); g.fill();
-  g.restore();
-}
-
-function drawSpitter(g, e) {
-  const bz = Math.sin(e.anim * 8) * 4;
-  g.save();
-  g.translate(e.x, e.y + bz);
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.beginPath(); g.ellipse(0, 20 - bz, 14, 6, 0, 0, TAU); g.fill();
-  // round fat body
-  const skin = e.flash > 0 ? '#fff' : '#c98f8f';
-  g.fillStyle = skin;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  g.beginPath(); g.ellipse(0, 0, 17, 15, 0, 0, TAU); g.fill(); g.stroke();
-  // small wings
-  const wf = Math.sin(e.anim * 30) * 0.5;
-  g.fillStyle = 'rgba(230,220,220,0.8)';
-  g.strokeStyle = 'rgba(60,40,40,0.8)';
-  g.lineWidth = 1.5;
-  g.beginPath(); g.ellipse(-16, -8 + wf * 4, 7, 3.5, -0.6, 0, TAU); g.fill(); g.stroke();
-  g.beginPath(); g.ellipse(16, -8 - wf * 4, 7, 3.5, 0.6, 0, TAU); g.fill(); g.stroke();
-  // single big eye
-  g.fillStyle = '#f5efe4';
-  g.beginPath(); g.arc(0, -4, 6.5, 0, TAU); g.fill();
-  g.strokeStyle = PAL.outline; g.lineWidth = 2.5; g.stroke();
-  g.fillStyle = '#17110c';
-  g.beginPath(); g.arc(e.eyeX || 0, -4 + (e.eyeY || 0), 3, 0, TAU); g.fill();
-  // puckered mouth (charging -> open)
-  const open = e.charge > 0.7 ? 5.5 : 2.5;
-  g.fillStyle = '#4a0d08';
-  g.beginPath(); g.ellipse(0, 7, open, open * 0.8, 0, 0, TAU); g.fill();
-  g.strokeStyle = PAL.outline; g.lineWidth = 2; g.stroke();
-  g.restore();
-}
-
-function drawHopper(g, e) {
-  if (THEME_DEPTH === 1) return Sketch.frog(g,e);
-  // small jumping enemy
-  const air = e.z || 0;
-  g.save();
-  g.translate(e.x, e.y);
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  const shScale = 1 - clamp(air / 60, 0, 0.6);
-  g.beginPath(); g.ellipse(0, 18, 14 * shScale, 6 * shScale, 0, 0, TAU); g.fill();
-  g.translate(0, -air);
-  const squash = e.squash || 0;
-  g.scale(1 + squash * 0.35, 1 - squash * 0.3);
-  const skin = e.flash > 0 ? '#fff' : '#9dbb72';
-  g.fillStyle = skin;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  // body
-  g.beginPath(); g.ellipse(0, 0, 14, 13, 0, 0, TAU); g.fill(); g.stroke();
-  // legs folded
-  g.lineWidth = 3.5;
-  g.beginPath();
-  g.moveTo(-10, 8); g.quadraticCurveTo(-16, 12, -12, 16);
-  g.moveTo(10, 8); g.quadraticCurveTo(16, 12, 12, 16);
-  g.stroke();
-  // eyes
-  g.fillStyle = '#17110c';
-  g.beginPath(); g.ellipse(-5, -3, 2.5, 3.5, 0, 0, TAU); g.ellipse(5, -3, 2.5, 3.5, 0, 0, TAU); g.fill();
-  // frown
-  g.strokeStyle = PAL.outline; g.lineWidth = 2.5;
-  g.beginPath(); g.arc(0, 9, 5, 1.2 * Math.PI, 1.8 * Math.PI); g.stroke();
-  g.restore();
-}
-
-// rooted turret: a fleshy stump with a rotating cross of eyes
-function drawSentry(g, e) {
-  g.save();
-  g.translate(e.x, e.y);
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(0, 20, 18, 7, 0, 0, TAU); g.fill();
-  const skin = e.flash > 0 ? '#fff' : '#b9a2c4';
-  // stone base
-  g.fillStyle = '#8d8371';
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  g.beginPath();
-  g.moveTo(-16, 18); g.lineTo(-11, 4); g.lineTo(11, 4); g.lineTo(16, 18);
-  g.closePath(); g.fill(); g.stroke();
-  // bulb
-  g.fillStyle = skin;
-  g.beginPath(); g.ellipse(0, -6, 16, 15, 0, 0, TAU); g.fill(); g.stroke();
-  // four muzzles spinning with e.spin
-  g.save();
-  g.translate(0, -6);
-  g.rotate(e.spin || 0);
-  const charge = clamp((e.charge || 0) / 0.7, 0, 1);
-  for (let i = 0; i < 4; i++) {
-    g.rotate(TAU / 4);
-    g.fillStyle = '#4a0d08';
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 2.5;
-    g.beginPath(); g.ellipse(13, 0, 4.5 + charge * 2, 3.5 + charge * 1.5, 0, 0, TAU); g.fill(); g.stroke();
-  }
-  g.restore();
-  // single angry eye that reddens while charging
-  g.fillStyle = '#f5efe4';
-  g.beginPath(); g.arc(0, -8, 6, 0, TAU); g.fill();
-  g.strokeStyle = PAL.outline; g.lineWidth = 2.5; g.stroke();
-  g.fillStyle = charge > 0.4 ? '#c9231a' : '#17110c';
-  g.beginPath(); g.arc(0, -8, 3, 0, TAU); g.fill();
-  g.restore();
-}
-
-// Boom Fly: fat red fly, glows hotter the lower its hp gets
-function drawBoomfly(g, e) {
-  const bz = Math.sin(e.anim * 12) * 3;
-  g.save();
-  g.translate(e.x, e.y + bz);
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.beginPath(); g.ellipse(0, 18 - bz, 10, 4.5, 0, 0, TAU); g.fill();
-  const wf = Math.sin(e.anim * 38) * 0.6;
-  g.fillStyle = 'rgba(230,215,215,0.75)';
-  g.strokeStyle = 'rgba(50,30,30,0.8)';
-  g.lineWidth = 1.5;
-  g.save(); g.rotate(-0.5 + wf);
-  g.beginPath(); g.ellipse(-11, -7, 9, 4.5, -0.5, 0, TAU); g.fill(); g.stroke();
-  g.restore();
-  g.save(); g.rotate(0.5 - wf);
-  g.beginPath(); g.ellipse(11, -7, 9, 4.5, 0.5, 0, TAU); g.fill(); g.stroke();
-  g.restore();
-  g.fillStyle = e.flash > 0 ? '#fff' : '#a3231a';
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 3.5;
-  g.beginPath(); g.arc(0, 0, 11.5, 0, TAU); g.fill(); g.stroke();
-  // pulsing fuse glow
-  g.fillStyle = 'rgba(255,180,60,' + (0.35 + 0.3 * Math.abs(Math.sin(e.anim * 7))) + ')';
-  g.beginPath(); g.arc(0, 0, 6, 0, TAU); g.fill();
-  g.fillStyle = '#17110c';
-  g.beginPath(); g.arc(-3.5, -2, 2, 0, TAU); g.arc(3.5, -2, 2, 0, TAU); g.fill();
-  g.restore();
-}
-
-// Globin: dripping red glob; while reforming it's just a puddle
-function drawGlobin(g, e) {
-  g.save();
-  g.translate(e.x, e.y);
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(0, 20, 17, 6.5, 0, 0, TAU); g.fill();
-  const skin = e.flash > 0 ? '#fff' : '#b3372a';
-  if (e.pile > 0) {
-    // reforming puddle bubbles up as the timer runs out
-    const k = clamp(1 - e.pile / 2.2, 0, 1);
-    g.fillStyle = skin;
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 3.5;
-    g.beginPath(); g.ellipse(0, 14, 17, 6 + k * 5, 0, 0, TAU); g.fill(); g.stroke();
-    g.beginPath(); g.ellipse(-4, 10 - k * 6, 6 + k * 5, 4 + k * 5, 0, 0, TAU); g.fill(); g.stroke();
-    g.restore();
-    return;
-  }
-  const wob = Math.sin(e.anim * 5) * 2;
-  g.fillStyle = skin;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  g.beginPath(); g.ellipse(0, 4, 12, 9 + wob * 0.4, 0, 0, TAU); g.fill(); g.stroke();
-  g.beginPath(); g.ellipse(0, -10, 15, 14, 0, 0, TAU); g.fill(); g.stroke();
-  // drips
-  g.fillStyle = '#7a1f12';
-  g.beginPath();
-  g.moveTo(-8, 0); g.quadraticCurveTo(-7, 8, -9, 12); g.quadraticCurveTo(-11, 7, -11, 1);
-  g.closePath(); g.fill();
-  g.fillStyle = '#2a0b06';
-  g.beginPath();
-  g.ellipse(-6, -12, 3.5, 5, 0, 0, TAU);
-  g.ellipse(6, -12, 3.5, 5, 0, 0, TAU);
-  g.fill();
-  g.fillStyle = '#4a0d08';
-  g.beginPath(); g.ellipse(0, -2, 5, 4, 0, 0, TAU); g.fill();
-  g.restore();
-}
-
-// Knight: armored helmet facing the player, shield reads as the hard side
-function drawKnight(g, e) {
-  g.save();
-  g.translate(e.x, e.y);
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(0, 20, 17, 7, 0, 0, TAU); g.fill();
-  const face = Math.atan2(e.faceY || 1, e.faceX || 0);
-  // body
-  const skin = e.flash > 0 ? '#fff' : '#8f96a3';
-  g.fillStyle = skin;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  g.beginPath(); g.ellipse(0, 2, 13, 12, 0, 0, TAU); g.fill(); g.stroke();
-  // helmet head
-  g.fillStyle = e.flash > 0 ? '#fff' : '#aeb6c4';
-  g.beginPath(); g.ellipse(0, -12, 15, 14, 0, 0, TAU); g.fill(); g.stroke();
-  // visor slit rotated toward facing
-  g.save();
-  g.translate(0, -12);
-  g.rotate(face);
-  g.fillStyle = '#17110c';
-  g.fillRect(4, -6, 7, 12);
-  g.fillStyle = '#c9231a';
-  g.fillRect(6, -3, 3.5, 6);
-  // frontal shield plate
-  g.strokeStyle = '#d8dde6';
-  g.lineWidth = 5;
-  g.beginPath(); g.arc(0, 0, 18, -0.85, 0.85); g.stroke();
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 1.5;
-  g.beginPath(); g.arc(0, 0, 20.5, -0.85, 0.85); g.stroke();
-  g.restore();
-  // plume
-  g.fillStyle = '#c9231a';
-  g.beginPath(); g.ellipse(0, -27, 4, 6 + Math.sin(e.anim * 4) * 1.5, 0, 0, TAU); g.fill();
-  g.restore();
-}
-
-// Vis: pale slug with one huge eye that burns purple while charging
-function drawVis(g, e) {
-  g.save();
-  g.translate(e.x, e.y);
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(0, 18, 18, 7, 0, 0, TAU); g.fill();
-  const skin = e.flash > 0 ? '#fff' : '#cbb8d8';
-  g.fillStyle = skin;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  const sq = e.charging > 0 ? Math.sin(e.anim * 18) * 0.04 : 0;
-  g.save();
-  g.scale(1 + sq, 1 - sq);
-  g.beginPath(); g.ellipse(0, 0, 17, 15, 0, 0, TAU); g.fill(); g.stroke();
-  g.restore();
-  // folds
-  g.strokeStyle = 'rgba(80,60,90,0.4)';
-  g.lineWidth = 3;
-  g.beginPath(); g.arc(0, 6, 11, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
-  // the eye: purple glow ramps up while a laser charges
-  const chg = clamp((e.charging || 0) / 1.35, 0, 1);
-  g.fillStyle = '#f5efe4';
-  g.beginPath(); g.arc(0, -3, 8, 0, TAU); g.fill();
-  g.strokeStyle = PAL.outline; g.lineWidth = 2.5; g.stroke();
-  g.fillStyle = chg > 0 ? '#a85ceb' : '#2a2030';
-  g.beginPath(); g.arc(0, -3, 3.5 + chg * 2.5, 0, TAU); g.fill();
-  if (chg > 0) {
-    g.globalAlpha = 0.35 + 0.3 * Math.abs(Math.sin(e.anim * 16));
-    g.fillStyle = '#b06cf0';
-    g.beginPath(); g.arc(0, -3, 11 + chg * 5, 0, TAU); g.fill();
-    g.globalAlpha = 1;
-  }
-  g.restore();
-}
+// Shared by all chapters. Special projectile colours are read from the shot,
+// never from the room palette, so visual cues survive a floor transition.
+function drawTear(g, t)      { Sketch.tear(g, t); }
+function drawEnemyShot(g, s) { Sketch.shot(g, s); }
+function drawGaper(g, e)     { Sketch.snap(g, e); }
+function drawFly(g, e)       { Sketch.moth(g, e); }
+function drawSpitter(g, e)   { Sketch.spitter(g, e); }
+function drawHopper(g, e)    { Sketch.frog(g, e); }
+function drawSentry(g, e)    { Sketch.sentry(g, e); }
+function drawBoomfly(g, e)   { Sketch.boomfly(g, e); }
+function drawGlobin(g, e)    { Sketch.globin(g, e); }
+function drawKnight(g, e)    { Sketch.knight(g, e); }
+function drawVis(g, e)       { Sketch.vis(g, e); }
 
 // enemy lasers are purple on purpose: the player's Brimstone beam is red,
 // so hostile beams must never read as the player's own shot
@@ -805,14 +464,18 @@ function drawLaser(g, l) {
     g.beginPath(); g.moveTo(0, 0); g.lineTo(l.len, 0); g.stroke();
     g.setLineDash([]);
   } else {
-    const w = l.w * (0.85 + 0.15 * Math.sin(l.anim * 22));
+    // Pulse the inner ink line, keeping the dangerous outer width stable.
+    const w = l.w;
     const grad = g.createLinearGradient(0, 0, l.len, 0);
     grad.addColorStop(0, P.bright);
     grad.addColorStop(1, P.mid);
-    g.fillStyle = grad;
+    g.fillStyle = P.glow;
     g.fillRect(0, -w / 2, l.len, w);
+    g.fillStyle = grad;
+    g.fillRect(0, -w * 0.4, l.len, w * 0.8);
+    const core = w * (0.31 + 0.1 * Math.sin(l.anim * 22));
     g.fillStyle = P.core;
-    g.fillRect(0, -w * 0.2, l.len, w * 0.4);
+    g.fillRect(0, -core / 2, l.len, core);
     // muzzle glow
     g.globalAlpha = 0.6;
     g.fillStyle = P.glow;
@@ -821,39 +484,38 @@ function drawLaser(g, l) {
   g.restore();
 }
 
-// orbiting tear
+// A cut-glass nib circles the player, flashing brass on contact.
 function drawOrbital(g, o) {
-  g.save();
-  g.fillStyle = 'rgba(0,0,0,0.2)';
-  g.beginPath(); g.ellipse(o.x, o.y + 12, 7, 3, 0, 0, TAU); g.fill();
-  g.fillStyle = '#dcecfb';
-  g.strokeStyle = '#8fb2d6';
-  g.lineWidth = 2.5;
-  g.beginPath(); g.arc(o.x, o.y, 8, 0, TAU); g.fill(); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.85)';
-  g.beginPath(); g.arc(o.x - 2.5, o.y - 2.5, 2.5, 0, TAU); g.fill();
+  const { path, pose, shadow } = Sketch;
+  pose(g,o.x,o.y);
+  shadow(g,0,12,8);
+  g.rotate(o.a);
+  path(g,'M-7 3L-5 -5L0 -10L6 -4L8 4L0 9Z',o.cd>0 ? '#f6bf58' : '#65bbcb',2.2);
+  path(g,'M-5 2L0 -7L2 2L0 7Z','#e0faff');
+  path(g,'M2 2L5 -2L7 3L0 8Z','#26768a');
   g.restore();
 }
 
-// little friend: a floating baby head that spits tears
+// A miniature winged letter flies behind dodo and puckers when firing.
 function drawFamiliar(g, f) {
-  const bob = Math.sin(f.anim * 3) * 3;
-  g.save();
-  g.translate(f.x, f.y + bob);
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.beginPath(); g.ellipse(0, 16 - bob, 10, 4, 0, 0, TAU); g.fill();
-  g.fillStyle = '#f7f3e9';
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 3.5;
-  g.beginPath(); g.ellipse(0, 0, 12, 11, 0, 0, TAU); g.fill(); g.stroke();
-  g.fillStyle = '#17110c';
-  g.beginPath();
-  g.ellipse(-4, -2, 2, 2.8, 0, 0, TAU);
-  g.ellipse(4, -2, 2, 2.8, 0, 0, TAU);
-  g.fill();
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 2;
-  g.beginPath(); g.arc(0, 4, 4, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+  const { path, pose, shadow, dot } = Sketch;
+  pose(g,f.x,f.y);
+  shadow(g,0,14,11);
+  g.translate(0,Math.sin(f.anim*3)*3);
+  for (const s of [-1,1]) {
+    pose(g,9*s,-2);
+    g.scale(s,1);
+    g.rotate(Math.sin(f.anim*18)*0.45);
+    path(g,'M0 0Q3 -8 10 -7L8 -3L11 -2Q8 5 0 5Z','#a6dee6',1.9);
+    g.restore();
+  }
+  g.rotate(0.09*Math.sin(f.anim*5));
+  path(g,'M-12 -9L12 -8L11 8L-12 7Z','#fff4d7',2.3);
+  path(g,'M-10 -8L0 -3L11 -7M-11 6L-7 3M10 7L7 4',null,1.4,'#ba824c');
+  dot(g,-5,-1,1.6,2.3);
+  dot(g,5,-1,1.6,2.3);
+  if (f.cd>0.58) dot(g,0,3,2.4,2.4);
+  else path(g,'M-2 2Q0 5 2 2',null,1.6);
   g.restore();
 }
 

@@ -61,13 +61,15 @@ function loadFloor() {
   }
   revealFloorMap();   // mapping items keep working on every new floor
   // brief location card: floor name + how deep into the run you are
-  G.floorIntro = { name: FLOOR_NAMES[G.floorNum - 1] || 'BASEMENT', num: G.floorNum,
+  G.floorIntro = { name: FLOOR_NAMES[G.floorNum - 1] || FLOOR_NAMES[0], num: G.floorNum,
     hard: G.hardFloor, curse: G.floorCurse, t: 3.0, max: 3.0 };
   enterRoom(G.floor.start, null);
   saveCheckpoint();
 }
 
 function enterRoom(room, fromSide) {
+  clearBufferedShot();
+  G.fold = null;
   if (fromSide) SFX.door();
   // Crossing a doorway used to be a teleport: the player's position jumped to the
   // opposite door with nothing in between. G.fadeT was declared for exactly this
@@ -113,7 +115,9 @@ function enterRoom(room, fromSide) {
   }
 
   if (!room.cleared && !room.enemiesSpawned) {
-    withRng(floorSeed(G.runSeed, G.floorNum, room.seed ^ 0x711e), () => spawnRoomEnemies(room));
+    // 传送离开未打完的挑战房后，再进门重开当前波次。
+    if (room.kind === 'challenge') spawnChallengeWave(room);
+    else withRng(floorSeed(G.runSeed, G.floorNum, room.seed ^ 0x711e), () => spawnRoomEnemies(room));
     room.enemiesSpawned = true;
     if (room.kind === 'shop') G.replayGuards = room.paidGuards || 0;
   }
@@ -132,6 +136,23 @@ function roomEnemyPool(depth) {
   if (depth <= 8) return ['gaper', 'hopper', 'spitter', 'sentry', 'globin', 'knight', 'vis'];
   if (depth <= 10) return ['gaper', 'spitter', 'sentry', 'hopper', 'knight', 'vis', 'boomfly'];
   return ['spitter', 'sentry', 'globin', 'knight', 'vis', 'boomfly', 'sentry'];
+}
+
+// 每个格子只抽一次，格心偏移 ±5 像素后仍有至少 54 像素间距。
+function enemySpawnSpots(room) {
+  const wares = room.shopItems || [];
+  const challenge = room.kind === 'challenge';
+  const margin = challenge ? 1 : 0;
+  const minDistance = challenge ? 178 : 198; // 挑战房偏移后仍离玩家至少 170 像素
+  const spots = [];
+  for (let cy = margin; cy < ROWS - margin; cy++) for (let cx = margin; cx < COLS - margin; cx++) {
+    const x = FLOOR_X + (cx + 0.5) * TILE, y = FLOOR_Y + (cy + 0.5) * TILE;
+    if (dist(x, y, G.player.x, G.player.y) < minDistance || pointHitsRock(room, x, y) ||
+        wares.some(w => dist(x, y, w.x, w.y) < 85) ||
+        Object.values(DOOR_POS).some(d => dist(x, y, d.x, d.y) < 90)) continue;
+    spots.push({ x, y });
+  }
+  return spots;
 }
 
 function spawnRoomEnemies(room) {
@@ -167,18 +188,9 @@ function spawnRoomEnemies(room) {
     : Math.min(12, Math.round(((depth <= 2 ? randi(2, 4) : randi(3, 5)) + Math.floor(Math.pow(depth, 1.15) / 3)) * diffMul('enemyCount'))
       + (G.floor.hard ? 1 : 0));
   const types = roomEnemyPool(depth);
-  const wares = room.shopItems || [];
   const group = depth <= 2 && room.kind === 'normal' ? pick(['chase', 'flank', 'ranged']) : null;
   const sideDoor = Math.abs(G.player.x - W / 2) > FLOOR_W / 3;
-  // 从安全格中挑选，避免随机重试耗尽后仍落在石头或门口。侧翼从入口两边夹击。
-  const spots = [];
-  for (let cy = 0; cy < ROWS; cy++) for (let cx = 0; cx < COLS; cx++) {
-    const x = FLOOR_X + (cx + 0.5) * TILE, y = FLOOR_Y + (cy + 0.5) * TILE;
-    if (dist(x, y, G.player.x, G.player.y) < 198 || pointHitsRock(room, x, y) ||
-        wares.some(w => dist(x, y, w.x, w.y) < 85) ||
-        Object.values(DOOR_POS).some(d => dist(x, y, d.x, d.y) < 90)) continue;
-    spots.push({ x, y });
-  }
+  const spots = enemySpawnSpots(room);
   for (let i = 0; i < n && spots.length; i++) {
     let side;
     if (group === 'flank' && i < 2) {
@@ -194,24 +206,23 @@ function spawnRoomEnemies(room) {
   SFX.spawn();   // one floor-shift sound for the whole wave, not one per enemy
 }
 
-// one wave of a challenge room: a burst of enemies teleporting in around the walls
+// 剩余波数在第一波为 1、第二波为 0。每波独立抽取，玩家位置只影响候选格。
 function spawnChallengeWave(room) {
   const depth = G.floorNum;
-  const n = Math.min(8, Math.round((randi(3, 4) + Math.floor(depth / 3)) * diffMul('enemyCount')));
-  const types = roomEnemyPool(depth);
-  for (let i = 0; i < n; i++) {
-    let x, y, tries = 0;
-    do {
-      x = rand(FLOOR_X + 60, FLOOR_X + FLOOR_W - 60);
-      y = rand(FLOOR_Y + 60, FLOOR_Y + FLOOR_H - 60);
-      tries++;
-    } while (tries < 30 && (dist(x, y, G.player.x, G.player.y) < 170 || pointHitsRock(room, x, y)));
-    G.enemies.push(makeEnemy(pick(types), x, y, depth));
-  }
+  const seed = floorSeed(G.runSeed, depth, room.seed ^ 0x43480000 ^ room.challengeWaves);
+  withRng(seed, () => {
+    const n = Math.min(8, Math.round((randi(3, 4) + Math.floor(depth / 3)) * diffMul('enemyCount')));
+    const types = roomEnemyPool(depth);
+    const spots = enemySpawnSpots(room);
+    for (let i = 0; i < n && spots.length; i++) {
+      const [spot] = spots.splice(randi(0, spots.length - 1), 1);
+      G.enemies.push(makeEnemy(pick(types), spot.x + rand(-5, 5), spot.y + rand(-5, 5), depth));
+    }
+  });
 }
 
 function onRoomCleared(room) {
-  G.letter = null;
+  G.letter = G.fold = null;
   room.cleared = true;
   G.shake = Math.max(G.shake, 4);
   SFX.doorOpen();
@@ -255,6 +266,7 @@ function sacrificeReward(room, n) {
 function onBossKilled(Gm, boss) {
   if (Gm.state !== 'play') return;
   const room = Gm.room;
+  Gm.letter = Gm.fold = null;
   // a dead boss takes its sweeping lasers with it
   Gm.lasers = Gm.lasers.filter(l => !l.src || (l.src !== boss && Object.getPrototypeOf(l.src) !== boss));
   // meta: an unhurt boss fight unlocks 王者印记 (each fight of the final chain counts)

@@ -1,5 +1,5 @@
 'use strict';
-// Chapter one • a waterlogged sketchbook. The book, hand-inked cartoons
+// A waterlogged sketchbook. The book, hand-inked cartoons
 // and dry brush marks are baked once per room, using only its private RNG.
 const Tidebook = (() => {
   const {path, dot, pose, shadow} = Sketch;
@@ -160,6 +160,8 @@ const Tidebook = (() => {
 
   function bake(g,r,room) {
     const boss = room.kind === 'boss';
+    const first = THEME_DEPTH === 1;
+    const page = FLOOR_THEMES[THEME_DEPTH - 1];
     g.save();
     g.lineJoin=g.lineCap='round';
     g.fillStyle='#24242b';g.fillRect(0,0,W,H);
@@ -176,10 +178,14 @@ const Tidebook = (() => {
     g.strokeStyle='#5b392a'; g.lineWidth=1.5; g.stroke();
     g.save(); g.clip();
     const paper = g.createRadialGradient(447,264,84,460,292,531);
-    paper.addColorStop(0,boss ? '#e4c29c' : '#f2e3bf');
-    paper.addColorStop(0.64,boss ? '#d7a980' : '#ead6ac');
-    paper.addColorStop(1,boss ? '#a7664b' : '#b6865d');
+    paper.addColorStop(0,first ? (boss ? '#e4c29c' : '#f2e3bf') : page.floor);
+    paper.addColorStop(0.64,page.floor);
+    paper.addColorStop(1,first ? (boss ? '#a7664b' : '#b6865d') : page.wash);
     g.fillStyle=paper;g.fillRect(0,0,W,H);
+    if (!first || boss) {
+      g.fillStyle=boss ? '#c8573529' : '#fff9dd30';
+      g.fillRect(0,0,W,H);
+    }
     // Old flood line, foxing, pencil ruling and two nearly erased folds.
     for(let i=0;i<34;i++) {
       const x = r()*W, y = r()*H;
@@ -212,9 +218,9 @@ const Tidebook = (() => {
       dot(g,x,y,0.7+r()*1.2,0.6+r(),'#764a3348');
     }
     // Top left storm-cloud drawing with an unfinished pencil outline.
-    const storm = boss ? '#632a30' : blue;
+    const storm = boss ? '#632a30' : page.wall;
     path(g,'M-6 194Q43 201 48 143C70 158 108 127 98 105Q152 123 174 72C234 88 237 40 264 51Q296 60 306 13L-12 8Z',storm);
-    path(g,'M38 159Q60 143 55 119Q87 140 102 82C126 100 155 79 151 60Q186 68 202 34Q220 44 264 18L20 15Z',boss ? '#873530' : sea);
+    path(g,'M38 159Q60 143 55 119Q87 140 102 82C126 100 155 79 151 60Q186 68 202 34Q220 44 264 18L20 15Z',boss ? '#873530' : first ? sea : page.wash);
     path(g,'M55 150Q93 149 98 105Q102 116 131 111M149 104Q176 92 173 71Q191 77 214 68M200 76Q217 76 234 57M228 42Q246 29 253 45M260 51Q295 62 309 19',null,1.7,ink);
     hatch(g,r,51,38,162,36,65,'#fff3d53a');
     hatch(g,r,140,74,29,19,23,'#efe4c258');
@@ -230,8 +236,9 @@ const Tidebook = (() => {
     splash(g,r,923,388,56,147,edge,48);
     splash(g,r,50,400,39,117,'#4f392854',28);
     path(g,'M25 374L62 391L45 394L82 408L40 400L33 407L13 398ZM947 153L900 163L885 176L914 164L935 165Z','#66433396');
-    drift(g,r,room);
-    if (room.kind === 'start') glider(g);
+    if (first) drift(g,r,room);
+    else drawPageMargin(g,r,room,THEME_DEPTH,page);
+    if (room.kind === 'start' && first) glider(g);
     g.restore();
     // Worn notebook sewing, with a missed stitch and light catching the thread.
     for(let y=53; y<540; y+=39) {
@@ -264,13 +271,13 @@ const Tidebook = (() => {
     path(g,'M-27 -14L23 -20L29 -5L26 23L-21 27L-30 17Z','#987556',3);
     path(g,'M-27 -1L24 -9L26 20L-18 24L-26 19Z','#e5bf83',2.4);
     path(g,'M-19 14L23 10M-18 19L-3 18M2 15L24 13M-27 9L-19 14M-22 18L-26 15',null,1.2,'#674334');
-    path(g,'M-29 -14L16 -22L29 1L-17 11Z',r()<0.5 ? sea : '#885347',2.6);
+    path(g,'M-29 -14L16 -22L29 1L-17 11Z',r()<0.5 ? PAL.wash : PAL.wall,2.6);
     path(g,'M-26 -21L16 -27L27 -4L-19 5L-27 -3Z','#e0c493',2.4);
     path(g,'M-27 -20L15 -28L27 -9L-16 -1Z','#fae4b5',1.9);
     path(g,'M-14 -1L-19 4L-25 -3M13 -24L20 -14M-19 -16L-6 -19M-15 -13L-6 -15M6 -19L13 -14',null,1.1,'#7c614b');
     path(g,'M-4 -25L4 -5L5 24M-26 -11L21 -18L26 -9',null,4.1,ink);
     path(g,'M-4 -25L4 -5L5 24M-26 -11L21 -18L26 -9',null,1.8,'#c58950');
-    dot(g,0,-15,6.7,5.6); dot(g,0,-15,5.2,4.1,rouge);dot(g,-2,-16,1.7,1,'#ffa16b');
+    dot(g,0,-15,6.7,5.6); dot(g,0,-15,5.2,4.1,PAL.accent);dot(g,-2,-16,1.7,1,'#ffa16b');
     g.restore();
   }
 
@@ -278,7 +285,7 @@ const Tidebook = (() => {
     const p = DOOR_POS[side];
     pose(g,p.x,p.y,p.rot);
     const color = {boss:rouge,treasure:'#f7b52a',shop:'#e69c3e',challenge:'#9db5c4',
-      curse:'#ae2f47',devil:'#9b2742',sacrifice:'#ad3540',secret:'#a07b5b'}[kind] || wash;
+      curse:'#ae2f47',devil:'#9b2742',sacrifice:'#ad3540',secret:'#a07b5b'}[kind] || PAL.wash;
     // The edge of the page rips outwards. These tabs stay anchored when open.
     path(g,'M-52 8L-41 -4L-51 -24L-43 -29L-49 -49L-34 -46L-37 -62L40 -64L36 -51L51 -54L44 -31L53 -27L40 -8L50 6L36 -1L31 5L-31 3L-35 -1Z','#7151387d');
     path(g,'M-39 2L-45 -25L-38 -23L-41 -50L-27 -48L-26 -64L31 -64L30 -52L46 -49L39 -21L47 -23L36 2Z','#201d29',2.9);
@@ -372,7 +379,7 @@ const Tidebook = (() => {
       path(g,'M-3 96Q102 105 264 91Q252 97 173 99Q23 102 -3 96Z',ink);
       g.restore();
       g.font='bold 22px '+UI_SERIF;g.textAlign='center';g.fillStyle=ink;
-      g.fillText('The Binding of',471,42);
+      g.fillText('到了写信。',478,42);
       path(g,'M354 34L377 36M565 35L584 32M309 76l-15 -7M308 84l-21 3M619 75l15 -10',null,2,ink);
       g.restore();
       paperTooth(g);
@@ -392,6 +399,15 @@ const Tidebook = (() => {
     const near = a => a.x > b.x - 55 && a.y < b.y + b.h + 70;
     return near(G.player) || G.enemies.some(near) || G.eshots.some(near) ? 0.22 : 0.96;
   }
+  function hudOpacity(p) {
+    const width = p.charId === 'rage' || p.charId === 'dark' ? 212 : 98;
+    const hearts = (Math.ceil(p.maxHp/2) + Math.ceil(p.soulHp/2))*30+20;
+    const near = a => {
+      const y = a.y - G.hudTop, r = (a.r || 0)+12;
+      return y+r>12 && ((a.x-r<hearts && y-r<46) || (a.x-r<width && y-r<100));
+    };
+    return near(p) || G.enemies.some(near) || G.eshots.some(near) ? 0.28 : 1;
+  }
   function hud(g,p) {
     pose(g,0,0);
     const hearts=Math.ceil(p.maxHp/2)+Math.ceil(p.soulHp/2);
@@ -404,6 +420,12 @@ const Tidebook = (() => {
     g.restore();
   }
 
+  const bossTitles = {
+    gluttono:'饕餮之书', duodeno:'卷尺蠹虫', larvato:'邮票夜蛾', chubbler:'独眼信箱',
+    osseo:'漂流骸骨', mortuum:'灯塔守夜人', utero:'折纸心脏', sanguino:'三眼墨章',
+    infernus:'焚信炉', seraphim:'白羽信使', auricus:'金印国王', umbra:'无名鲸影',
+    mega_dodo:'邮差之王', dumate:'蓝色回执',
+  };
   function bossMeter(g,boss) {
     pose(g,W/2,H-36);
     const ratio=clamp(boss.hp/boss.maxHpRef,0,1);
@@ -414,7 +436,9 @@ const Tidebook = (() => {
     g.fillStyle=boss.rage ? '#fc8140' : '#e34e38';g.fillRect(-150,-2,300*ratio,7);
     path(g,'M-3 -3L0 1L3 -3Z',ivory);
     g.fillStyle=ivory;g.font='bold 14px '+UI_SERIF;
-    g.textAlign='center';g.fillText(boss.rage ? '饕餮之书 · 狂暴' : '饕餮之书  Gluttono',0,-10,148);
+    const title = bossTitles[boss.def.id] || boss.name;
+    const label = (boss.miniboss ? '小 · ' : '') + title + (boss.rage ? ' · 狂暴' : '  ' + boss.def.name);
+    g.textAlign='center';g.fillText(label,0,-10,148);
     g.restore();
   }
 
@@ -448,21 +472,73 @@ const Tidebook = (() => {
   }
 
 
-  function intro(g,alpha) {
-    pose(g,480,164,-0.035);
+  // The folded frame fits both small tooltips and the pause inventory.
+  // Trace the variable-size contour directly to keep the Path2D cache bounded.
+  function panel(g,x,y,w,h) {
+    g.save(); g.lineJoin='round';
+    g.beginPath();
+    g.moveTo(x+1,y+4);g.lineTo(x+12,y-1);g.lineTo(x+w-20,y+1);g.lineTo(x+w,y-2);
+    g.lineTo(x+w-1,y+h-12);g.lineTo(x+w-10,y+h+1);g.lineTo(x+17,y+h-1);g.lineTo(x,y+h+1);
+    g.closePath();
+    g.fillStyle='#1a3340f7';g.fill();
+    g.lineWidth=2;g.strokeStyle='#191928';g.stroke();
+    g.setLineDash([7,4]);g.strokeStyle='#cfb68bc4';g.lineWidth=1;
+    g.strokeRect(x+5,y+5,w-10,h-10);g.setLineDash([]);
+    g.translate(x+w,y+h);
+    path(g,'M-16 1L0 -16L-1 -1Z','#deb879',1.5);
+    g.restore();
+  }
+
+  function hatchDoor(g,td,hard) {
+    pose(g,td.x,td.y);
+    shadow(g,0,15,35);
+    path(g,'M-32 -10L-19 -21L21 -19L33 -8L26 17L-22 19L-32 10Z',hard?'#aa3027':PAL.wall,2.7);
+    path(g,'M-25 -7L-19 -14L21 -14L26 -5L19 12L-17 13Z','#161627',1.4);
+    path(g,'M-19 -7H19M-15 -2H16M-12 3H12',null,1.6,hard?'#ec815b':PAL.wash);
+    const dy = 2 * Math.sin(performance.now()/220);
+    pose(g,0,dy);
+    path(g,'M-7 -5L0 0L7 -5M-6 2L0 7L6 2',null,2.6,ivory);
+    g.restore();
+    if (hard) {
+      for (let i=0;i<10;i++) {
+        const a=i*TAU/10;
+        pose(g,29*Math.cos(a),18*Math.sin(a),a);
+        path(g,'M-4 -5L8 0L-4 5Z','#ffb697',1.6);
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+
+  function intro(g,alpha,fi) {
+    pose(g,W/2,151,-0.025);
     g.globalAlpha = alpha;
-    path(g,'M-124 -11Q-16 -24 119 -14L109 0L129 18L-123 22L-111 4Z',blue,2.4);
+    path(g,'M-124 -11Q-16 -24 119 -14L109 0L129 18L-123 22L-111 4Z',PAL.wall,2.4);
     path(g,'M-81 26Q-10 21 85 22M-70 29L-16 26',null,1.7,rouge);
     g.fillStyle=ivory;g.textAlign='center';g.textBaseline='middle';
     g.font='bold 20px '+UI_SERIF;
-    g.fillText('第一页　墨水涨潮了',0,3,202);
-    const pen = HANDWRITING[0];
+    const num = ['一','二','三','四','五','六','七','八','九','十','十一','十二'][fi.num-1];
+    g.fillText('第'+num+'页　'+FLOOR_NAMES[fi.num-1],0,3,208);
+    const pen = HANDWRITING[(fi.num-1)%HANDWRITING.length];
     g.font = pen[2] + '18px ' + UI_SERIF;
-    g.lineWidth = 5; g.strokeStyle = blue;
-    g.strokeText(FLOOR_LETTERS[0],0,48,440);
+    g.lineWidth = 5; g.strokeStyle = PAL.wall;
+    g.strokeText(FLOOR_LETTERS[fi.num-1],0,48,500);
     g.fillStyle = ivory;
-    g.fillText(FLOOR_LETTERS[0],0,48,440);
+    g.fillText(FLOOR_LETTERS[fi.num-1],0,48,500);
+    g.font = 'bold 16px ' + UI_SANS;
+    if (fi.hard) {
+      g.strokeStyle='#722c29';
+      g.strokeText('危险之路　·　敌人更强　宝物翻倍',0,80,420);
+      g.fillText('危险之路　·　敌人更强　宝物翻倍',0,80,420);
+    }
+    if (fi.curse) {
+      const curse = FLOOR_CURSES[fi.curse];
+      const text = curse.name+'　·　'+curse.desc;
+      g.strokeStyle='#48315a';
+      g.strokeText(text,0,fi.hard?110:80,540);
+      g.fillText(text,0,fi.hard?110:80,540);
+    }
     g.restore();
   }
-  return { bake, rock, door, intro, frontispiece, hud, inkMap, bossMeter, mapOpacity };
+  return { panel, hatchDoor, bake, rock, door, intro, frontispiece, hudOpacity, hud, inkMap, bossMeter, mapOpacity };
 })();

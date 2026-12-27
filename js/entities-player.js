@@ -99,16 +99,66 @@ function clampPlayerStats(p) {
 }
 
 // --- collision helpers against current room ---
-function collideWithRoom(ent, room, isFlying) {
+function collideWithRoom(ent, room, isFlying, slide = false) {
   // walls
   ent.x = clamp(ent.x, FLOOR_X + ent.r, FLOOR_X + FLOOR_W - ent.r);
   ent.y = clamp(ent.y, FLOOR_Y + ent.r, FLOOR_Y + FLOOR_H - ent.r);
+  if (slide) {
+    if (ent.x === FLOOR_X + ent.r) ent.vx = Math.max(0, ent.vx);
+    if (ent.x === FLOOR_X + FLOOR_W - ent.r) ent.vx = Math.min(0, ent.vx);
+    if (ent.y === FLOOR_Y + ent.r) ent.vy = Math.max(0, ent.vy);
+    if (ent.y === FLOOR_Y + FLOOR_H - ent.r) ent.vy = Math.min(0, ent.vy);
+  }
   if (isFlying) return;
   // rocks
   for (const rk of room.rocks) {
     const t = tileRect(rk.cx, rk.cy);
     const fix = circleRectPush(ent.x, ent.y, ent.r, t.x + 6, t.y + 6, t.w - 12, t.h - 12);
-    if (fix) { ent.x = fix.x; ent.y = fix.y; }
+    if (!fix) continue;
+    if (slide) {
+      // Remove only velocity pointing into the contact. A glancing hit keeps
+      // its tangential slide, and shots inherit no phantom push into a wall.
+      const nx = fix.x - ent.x, ny = fix.y - ent.y;
+      const inward = ent.vx * nx + ent.vy * ny;
+      if (inward < 0) {
+        const scale = inward / (nx * nx + ny * ny);
+        ent.vx -= nx * scale;
+        ent.vy -= ny * scale;
+      }
+    }
+    ent.x = fix.x; ent.y = fix.y;
+  }
+}
+
+// Integrate both position and velocity along the same exponential curve.
+// Braking is firmer than acceleration. Split a reversal exactly at zero so
+// the switch between rates doesn't move with the frame boundary.
+function movePlayerAxis(p, pos, vel, target, dt) {
+  const brake = 32, accelerate = 22;
+  const v = p[vel];
+  if (v * target < 0) {
+    const stop = Math.log1p(-v / target) / brake;
+    if (stop < dt) {
+      p[pos] += target * stop + v / brake;
+      p[vel] = 0;
+      dt -= stop;
+    }
+  }
+  const rate = target === 0 || p[vel] * target < 0 ? brake : accelerate;
+  const dv = (target - p[vel]) * -Math.expm1(-rate * dt);
+  p[pos] += target * dt - dv / rate;
+  p[vel] += dv;
+  if (!target && Math.abs(p[vel]) < 0.25) p[vel] = 0;
+}
+
+function movePlayer(p, room, vx, vy, dt) {
+  // At maximum speed even a 30 Hz step can cross the radius of a rock.
+  const speed = Math.hypot(Math.max(Math.abs(p.vx), Math.abs(vx)), Math.max(Math.abs(p.vy), Math.abs(vy)));
+  const steps = clamp(Math.ceil(speed * dt / (p.r * 0.8)), 1, 8);
+  for (let i = 0; i < steps; i++) {
+    movePlayerAxis(p, 'x', 'vx', vx, dt / steps);
+    movePlayerAxis(p, 'y', 'vy', vy, dt / steps);
+    collideWithRoom(p, room, p.flight, true);
   }
 }
 
@@ -316,7 +366,7 @@ function spawnBeam(G, x, y, angle, len, w, friendly, dmg, opts) {
           if (opts.distGrow) d *= 1 + frac * opts.distGrow;
           if (opts.distShrink) d *= Math.max(0.35, 1.45 - frac * opts.distShrink * 1.6);
         }
-        damageEnemy(G, e, d, dx, dy, opts && opts.reply);
+        damageEnemy(G, e, d, dx, dy, opts && opts.reply, opts && opts.crit);
         if (opts) {
           if (opts.poison > 0) { e.poison = opts.poison; e.poisonT = 3; }
           if (opts.slow > 0) e.slowT = 1.6;
@@ -424,7 +474,7 @@ function updateTears(G, dt) {
             spawnSplash(G, t.x, t.y, '#cfd3da', 0.8);
             break;
           }
-          damageEnemy(G, e, tearDamage(t), t.vx, t.vy, t.reply);
+          damageEnemy(G, e, tearDamage(t), t.vx, t.vy, t.reply, t.crit);
           if (t.poison > 0) { e.poison = t.poison; e.poisonT = 3; }
           if (t.slow > 0) e.slowT = 1.6;
           if (t.hitSet) t.hitSet.add(e);
@@ -482,7 +532,7 @@ function knightBlocksTear(e, vx, vy) {
   const vl = Math.hypot(vx, vy) || 1;
   // facing is kept pointed at the player each frame; a tear coming head-on
   // travels opposite to the facing vector
-  return (vx / vl) * (e.faceX || 0) + (vy / vl) * (e.faceY || 1) < -0.3;
+  return (vx / vl) * (e.faceX ?? 0) + (vy / vl) * (e.faceY ?? 1) < -0.3;
 }
 
 // brief freeze on the enemy that got hit — 2 frames, the world keeps running

@@ -74,26 +74,19 @@ function menuRotateTo(idx) {
 }
 
 // ---------------- unlock codex (I, on the menu or mid-run) ----------------
-// scratch canvas so locked entries render as a near-black silhouette
-const SIL = document.createElement('canvas');
-SIL.width = SIL.height = 96;
-const SIL_CTX = SIL.getContext('2d');
-
-// paint `fn` (which draws around 0,0) at x,y on the main ctx; locked entries
-// go through the scratch canvas and come out as a dark silhouette
+// A sealed envelope conceals the stamp instead of revealing its silhouette.
 function drawUnlockArt(fn, x, y, unlocked) {
-  if (unlocked) {
-    ctx.save(); ctx.translate(x, y); fn(ctx); ctx.restore();
-    return;
+  Sketch.pose(ctx,x,y);
+  if (unlocked) fn(ctx);
+  else {
+    ctx.rotate(-0.11);
+    Sketch.path(ctx,'M-18 -11L17 -13L19 12L-17 13Z','#92aab0',2);
+    Sketch.path(ctx,'M-16 11L-2 -3L16 11M-18 -11L0 3L17 -13Z','#c1cfc7',1.6);
+    Sketch.dot(ctx,0,3,5.4,5.4);
+    Sketch.dot(ctx,0,2.4,4.2,4.1,'#ba5644');
+    Sketch.path(ctx,'M-1 1L1 1L1 4',null,1.3,'#fce0aa');
   }
-  SIL_CTX.clearRect(0, 0, 96, 96);
-  SIL_CTX.save(); SIL_CTX.translate(48, 48); fn(SIL_CTX); SIL_CTX.restore();
-  SIL_CTX.save();
-  SIL_CTX.globalCompositeOperation = 'source-atop';
-  SIL_CTX.fillStyle = '#25211b';
-  SIL_CTX.fillRect(0, 0, 96, 96);
-  SIL_CTX.restore();
-  ctx.drawImage(SIL, x - 48, y - 48);
+  ctx.restore();
 }
 
 // icon painter for one unlock def: the item's pedestal icon, or a mini dodo
@@ -122,7 +115,7 @@ function renderUnlockPanel() {
   const keepK = UIK;
   UIK = 1;
   ctx.save();
-  ctx.fillStyle = 'rgba(6,4,3,0.9)';
+  ctx.fillStyle = 'rgba(16,32,43,0.95)';
   ctx.fillRect(0, 0, W, H);
   ctx.textAlign = 'center';
   ctx.font = 'bold 32px ' + UI_SERIF;
@@ -131,8 +124,8 @@ function renderUnlockPanel() {
   const done = UNLOCK_DEFS.filter(u => metaHas(u.id)).length;
   ctx.font = '14px ' + UI_SANS;
   ctx.fillStyle = 'rgba(200,186,158,0.7)';
-  ctx.fillText('已解锁 ' + done + ' / ' + UNLOCK_DEFS.length
-    + '　·　达成条件的瞬间立即获得道具，之后的冒险需在地牢中寻获', W / 2, 82);
+  ctx.fillText('已收录 ' + done + ' / ' + UNLOCK_DEFS.length
+    + '　·　达成条件的瞬间立即获得道具，之后的投递中可再次寻获', W / 2, 82);
 
   // 行高随条目数收缩：加入 dumate 后共 11 条（6 行）也要塞进一屏
   const colW = 440, x0 = (W - colW * 2 - 20) / 2, y0 = 100;
@@ -141,40 +134,38 @@ function renderUnlockPanel() {
   UNLOCK_DEFS.forEach((u, i) => {
     const x = x0 + (i % 2) * (colW + 20), y = y0 + Math.floor(i / 2) * rowH;
     const has = metaHas(u.id);
-    ctx.fillStyle = has ? 'rgba(38,28,16,0.75)' : 'rgba(16,12,9,0.75)';
-    ctx.strokeStyle = has ? '#8a6b2f' : '#2e261c';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.rect(x, y, colW, rowH - 10); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = has ? '#c9a437' : '#3a3128';
+    Tidebook.panel(ctx,x,y,colW,rowH-10);
+    ctx.lineWidth=1.5;
+    ctx.strokeStyle = has ? '#f3c160' : '#758c8e';
     ctx.strokeRect(x + 12, y + Math.round((rowH - 10 - fs) / 2), fs, fs);
     drawUnlockArt(unlockArtFn(u), x + 12 + fs / 2, y + Math.round((rowH - 10) / 2), has);
     const tx = x + 24 + fs;
     const y1 = y + Math.round(rowH * 0.27), y2 = y + Math.round(rowH * 0.51), y3 = y + Math.round(rowH * 0.73);
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px ' + UI_SERIF;
-    ctx.fillStyle = has ? '#f4d03f' : 'rgba(150,138,118,0.85)';
+    ctx.fillStyle = has ? '#f4d03f' : '#c2d0cc';
     const secret = u.kind === 'boss' && !has;
     ctx.fillText((secret ? '???' : u.label) + (u.kind === 'char' ? '（角色）' : u.kind === 'boss' ? '（隐藏Boss）' : ''), tx, y1);
     ctx.font = '12px ' + UI_SANS;
-    ctx.fillStyle = has ? 'rgba(216,204,176,0.9)' : 'rgba(140,128,110,0.7)';
+    ctx.fillStyle = has ? 'rgba(216,204,176,0.9)' : '#a5b9bf';
     const info = u.kind === 'item' ? (ITEM_BY_ID[u.id] || {}).desc
       : u.kind === 'char' ? (CHAR_DEFS.find(ch => ch.unlock === u.id) || {}).desc
         : u.desc;
     ctx.fillText(secret ? '一封尚未拆开的信' : (info || ''), tx, y2);
-    ctx.fillStyle = has ? 'rgba(160,200,130,0.9)' : 'rgba(150,138,118,0.8)';
+    ctx.fillStyle = has ? 'rgba(160,200,130,0.9)' : '#d1bd97';
     // 隐藏 Boss 的解锁条件在首次通关前保密——「每位 dodo / MEGA dodo」直接剧透终局
     const how = u.kind === 'boss' && !has && META.totals.wins < 1 ? '???' : u.how;
     ctx.fillText((has ? '已解锁　·　' : '解锁条件　') + how, tx, y3);
     ctx.textAlign = 'right';
     ctx.font = 'bold 12px ' + UI_SANS;
-    ctx.fillStyle = has ? '#c9a437' : 'rgba(110,100,86,0.8)';
+    ctx.fillStyle = has ? '#c9a437' : '#a1b2b2';
     ctx.fillText(has ? '已解锁' : '未解锁', x + colW - 12, y1);
     ctx.textAlign = 'left';
   });
 
   ctx.textAlign = 'center';
   ctx.font = 'bold 17px ' + UI_SERIF;
-  ctx.fillStyle = Math.sin(performance.now() / 190) > -0.2 ? '#efe6d2' : 'rgba(239,230,210,0.35)';
+  ctx.fillStyle = '#efe6d2';
   ctx.fillText(IS_TOUCH ? '点击屏幕关闭'
     : '按 I 或 Esc 关闭　·　点击屏幕也可关闭', W / 2, H - 24);
   ctx.restore();
@@ -218,8 +209,8 @@ function renderUnlockPopups() {
   ctx.font = '13px ' + UI_SANS;
   ctx.fillStyle = 'rgba(216,204,176,0.85)';
   const tail = u.kind === 'char' ? '选人界面已可选用'
-    : u.kind === 'boss' ? '你已站上地牢之巅'
-      : pop.granted ? '已立即获得！之后的冒险需在地牢中寻获'
+    : u.kind === 'boss' ? '你已走到最后一页'
+      : pop.granted ? '已立即获得！之后的投递中可再次寻获'
         : '已加入道具池，之后的冒险中可能出现';
   ctx.fillText(u.how + '　达成　·　' + tail, tx, cy0 + 74);
   ctx.restore();

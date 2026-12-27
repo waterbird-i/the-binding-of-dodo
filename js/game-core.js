@@ -6,11 +6,7 @@ const ctx = canvas.getContext('2d');
 installFontScale(ctx);
 
 const FLOOR_COUNT = 12;
-const FLOOR_NAMES = [
-  'BASEMENT I', 'BASEMENT II', 'CAVES I', 'CAVES II',
-  'DEPTHS I', 'DEPTHS II', 'WOMB I', 'WOMB II',
-  'SHEOL', 'CATHEDRAL', 'THE CHEST', 'DARK ROOM',
-];
+const FLOOR_NAMES = FLOOR_THEMES.map(theme => theme.name);
 // floors whose boss room ends in a fork: a safe hatch and a spiked one that
 // makes the next floor meaner but doubles its treasure
 const BRANCH_FLOORS = { 4: true, 8: true };
@@ -43,7 +39,7 @@ const G = {
   floorNum: 1,
   stats: { kills: 0, items: 0, startTime: 0, time: 0 },
   toast: null,            // {title, desc, t}
-  mail: null, letter: null,
+  mail: null, letter: null, fold: null,
   floorIntro: null,       // {name, num, t, max} — banner shown entering a floor
   fadeT: 0,
   menuAnim: 0,
@@ -81,6 +77,33 @@ const keys = {};
 const fireStack = [];    // latest-pressed arrow wins
 const FIRE_DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 const touch = { moveX: 0, moveY: 0, fire: null };
+const padPresses = new Map(); // contact id → direction, newest held input wins
+const SHOT_BUFFER = 0.1;
+let bufferedShot = null;
+
+// One pending ordinary volley, never a backlog. Holding a button still fires
+// continuously, but a genuine tap can start and end between animation frames.
+function bufferShot(dir, source) {
+  if (G.state !== 'play' || G.paused || G.player.laser) return;
+  bufferedShot = G.player.fireCd <= SHOT_BUFFER + 1e-9
+    ? { dir, source, remaining: SHOT_BUFFER } : null;
+}
+function clearBufferedShot() {
+  bufferedShot = null;
+}
+function pressPad(id, dir) {
+  if (G.state !== 'play' || G.paused || padPresses.has(id)) return;
+  padPresses.set(id, dir);
+  touch.fire = dir;
+  bufferShot(dir, id);
+}
+function releasePad(id, cancel = false) {
+  if (cancel && bufferedShot?.source === id) clearBufferedShot();
+  if (padPresses.delete(id)) {
+    touch.fire = null;
+    for (const dir of padPresses.values()) touch.fire = dir;
+  }
+}
 // fraction of the stick's travel that reads as "centred" (see the touchmove handler)
 const STICK_DEAD = 0.14;
 // fake-landscape flag: a portrait viewport plays the game rotated 90° (see
@@ -131,8 +154,9 @@ window.addEventListener('keydown', e => {
     return;
   }
   keys[e.code] = true;
-  if (FIRE_DIRS[e.code]) {
-    if (!fireStack.includes(e.code)) fireStack.push(e.code);
+  if (FIRE_DIRS[e.code] && G.state === 'play' && !G.paused && !fireStack.includes(e.code)) {
+    fireStack.push(e.code);
+    bufferShot(FIRE_DIRS[e.code], e.code);
   }
   // I toggles the unlock codex; P stays pause-only so the two never collide
   if (e.code === 'KeyI' || (e.code === 'Escape' && G.unlockPanel)) {
@@ -467,12 +491,15 @@ function togglePause() { setPaused(!G.paused); }
 function releaseInput() {
   for (const k in keys) keys[k] = false;
   fireStack.length = 0;
+  clearBufferedShot();
   resetTouchInput();
   G.mapOverlay = false;
   G.mapSource = null;
 }
 
 function resetTouchInput() {
+  if (bufferedShot && !FIRE_DIRS[bufferedShot.source]) clearBufferedShot();
+  padPresses.clear();
   touch.moveX = 0; touch.moveY = 0; touch.fire = null;
   if (touch.resetStick) touch.resetStick();
 }
@@ -637,7 +664,7 @@ if (IS_TOUCH) {
   const maxTravel = () => base.offsetWidth * 0.42;
   zone.addEventListener('touchstart', e => {
     e.preventDefault();
-    if (G.state !== 'play' || G.paused) return;
+    if (G.state !== 'play' || G.paused || stickId !== null) return;
     const t = e.changedTouches[0];
     stickId = t.identifier;
     cx = t.clientX; cy = t.clientY;
@@ -689,13 +716,18 @@ if (IS_TOUCH) {
     const d = btn.dataset.dir;
     btn.addEventListener('touchstart', e => {
       e.preventDefault();
-      if (G.state === 'play' && !G.paused) touch.fire = dirVec[d];
+      for (const t of e.changedTouches) pressPad(t.identifier, dirVec[d]);
     }, { passive: false });
-    btn.addEventListener('touchend', e => { e.preventDefault(); if (touch.fire === dirVec[d]) touch.fire = null; }, { passive: false });
+    btn.addEventListener('touchend', e => {
+      e.preventDefault();
+      for (const t of e.changedTouches) releasePad(t.identifier);
+    }, { passive: false });
     // a call, a notification or a gesture can cancel a touch without ever
     // sending touchend; without this the direction stuck and the player kept
     // firing at whatever was in front of them until the next tap
-    btn.addEventListener('touchcancel', () => { if (touch.fire === dirVec[d]) touch.fire = null; });
+    btn.addEventListener('touchcancel', e => {
+      for (const t of e.changedTouches) releasePad(t.identifier, true);
+    });
     // keyboard: hold Enter/Space on a focused direction to keep firing that way.
     // stopPropagation for the same reason as bindKey — the global handler would
     // otherwise read Space as "use active item" on top of the shot.
@@ -704,13 +736,18 @@ if (IS_TOUCH) {
       e.preventDefault();
       e.stopPropagation();
       SFX.unlock();
-      if (G.state === 'play' && !G.paused) touch.fire = dirVec[d];
+      if (!e.repeat) pressPad(e.code, dirVec[d]);
     });
     btn.addEventListener('keyup', e => {
       if (e.code !== 'Enter' && e.code !== 'Space') return;
       e.preventDefault();
       e.stopPropagation();
-      if (touch.fire === dirVec[d]) touch.fire = null;
+      releasePad(e.code);
+    });
+    // Focus can leave the button before Enter/Space is released.
+    btn.addEventListener('blur', () => {
+      releasePad('Enter', true);
+      releasePad('Space', true);
     });
   });
 

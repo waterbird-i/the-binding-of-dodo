@@ -116,13 +116,21 @@ const MAIL_BUTTONS = {
 function drawMailButton(b, label, kind, gold = false) {
   const hot = G.hover.kind === kind;
   ctx.save();
-  ctx.fillStyle = hot ? '#fff2ba' : gold ? '#efcf87' : '#36291e';
-  ctx.strokeStyle = hot ? '#b77832' : '#a8824e';
-  ctx.lineWidth = hot ? 3 : 2;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(b.x, b.y, b.w, b.h, 8);
-  else ctx.rect(b.x, b.y, b.w, b.h);
-  ctx.fill(); ctx.stroke();
+  if (!hot && !gold) {
+    Tidebook.panel(ctx,b.x,b.y,b.w,b.h);
+  } else {
+    ctx.fillStyle = hot ? '#fff2ba' : '#efcf87';
+    ctx.strokeStyle = '#603c2a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(b.x, b.y, b.w, b.h, 7);
+    else ctx.rect(b.x, b.y, b.w, b.h);
+    ctx.fill(); ctx.stroke();
+    ctx.setLineDash([6,4]);
+    ctx.lineWidth=1;
+    ctx.strokeRect(b.x+5,b.y+5,b.w-10,b.h-10);
+    ctx.setLineDash([]);
+  }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 17px ' + UI_SERIF;
   ctx.fillStyle = gold || hot ? '#33281f' : '#ffedcd';
@@ -205,6 +213,10 @@ function placeLetter(room) {
   G.letter = null;
   if (room.kind !== 'normal' || room.cleared || room.letterPlaced) return;
   room.letterPlaced = true;
+  G.letter = findLetterSpot(G, room);
+}
+
+function findLetterSpot(G, room) {
   const spots = [];
   for (let cy = 1; cy < ROWS - 1; cy++) for (let cx = 2; cx < COLS - 2; cx++) {
     const x = FLOOR_X + (cx + 0.5) * TILE, y = FLOOR_Y + (cy + 0.5) * TILE;
@@ -214,13 +226,24 @@ function placeLetter(room) {
         room.rocks.some(r => Math.hypot(r.cx - cx, r.cy - cy) < 1.4)) continue;
     spots.push({ x, y });
   }
-  if (spots.length) G.letter = withRng(floorSeed(G.runSeed, G.floorNum, room.seed ^ 0x5e41), () => pick(spots));
+  if (!spots.length) return null;
+  return withRng(floorSeed(G.runSeed, G.floorNum, room.seed ^ 0x5e41), () => pick(spots));
+}
+
+// Each full boss may send one urgent letter at half health. It belongs to
+// this fight only, even in the consecutive final encounters.
+function sendUrgentLetter(G, boss) {
+  if (boss.miniboss || boss.sentLetter || G.room.kind !== 'boss') return;
+  boss.sentLetter = true;
+  const spot = findLetterSpot(G, G.room);
+  if (spot) G.letter = { ...spot, urgent: true };
 }
 
 function stampLetter(G, x, y, a, len, radius) {
   const l = G.letter;
   if (!l || l.angle != null || !segCircleHit(x, y, a, len, l.x, l.y, 18 + radius)) return;
   l.angle = a;
+  SFX.stamp();
   l.fromX = G.player.x; l.fromY = G.player.y;
   spawnSplash(G, l.x, l.y, '#8cc9eb');
 }
@@ -229,6 +252,8 @@ function replyToLetter(G) {
   const l = G.letter, p = G.player;
   if (!l || l.angle == null || dist(l.fromX, l.fromY, p.x, p.y) < TILE) return;
   G.letter = null;
+  G.fold = makeFold(l, p);
+  SFX.fold();
   // 只复制这一轮的主弹外形和基础伤害，不调用主动、分裂、爆炸或再次盖章。
   const n = p.multishot;
   const damage = p.damage * rageDmgMul(p) * 0.5;
@@ -251,16 +276,29 @@ function replyToLetter(G) {
 }
 
 function drawLetter(g) {
+  if (G.fold) drawFold(g, G.fold);
   const l = G.letter;
   if (!l) return;
   const stamped = l.angle != null;
   const ready = stamped && dist(l.fromX, l.fromY, G.player.x, G.player.y) >= TILE;
+  if (stamped) drawPostRoute(g,l,G.player);
   g.save();
   g.translate(l.x, l.y);
-  g.fillStyle = 'rgba(25,17,8,0.45)'; g.fillRect(-24, -13, 50, 36);
-  g.fillStyle = ready ? '#fff8bd' : '#f0d99b'; g.strokeStyle = '#6f4c28'; g.lineWidth = 2.5;
-  g.fillRect(-23, -16, 46, 32); g.strokeRect(-23, -16, 46, 32);
-  g.beginPath(); g.moveTo(-22, -14); g.lineTo(0, 3); g.lineTo(22, -14); g.stroke();
+  const {path, dot} = Sketch;
+  g.lineJoin='round';
+  Sketch.shadow(g,0,17,27);
+  path(g,'M-24 -15L21 -17L24 15L-22 17Z',ready?'#fff8bd':'#f2ce8d',2.3);
+  path(g,'M-21 15L-2 -3L22 14M-23 -14L1 5L21 -16Z','#fff1c5',1.8,'#835536');
+  path(g,'M-19 11L-13 10M-18 8L-11 7M13 -11L18 -12',null,1.3,'#965955');
+  if (l.urgent && !stamped) {
+    path(g,'M-20 -16L-15 -16L-22 -8ZM-11 -16L-6 -16L-22 0L-22 -5ZM19 15L13 15L22 6ZM9 15L4 15L22 -3L22 2Z','#cc4430');
+    path(g,'M-12 -28L-3 -22M0 -32L1 -24M13 -29L7 -23',null,2.6,'#a23321');
+  }
+  if(!stamped) {
+    dot(g,1,3,5.3,5.5,'#713528');
+    dot(g,1,2,4.2,4.5,'#db593a');
+    path(g,'M-1 2L1 4L3 1',null,1.4,'#fff5d9');
+  }
   if (stamped) {
     g.strokeStyle = '#275882'; g.lineWidth = 3;
     g.beginPath(); g.arc(0, 0, 12, 0, TAU); g.stroke();
@@ -270,11 +308,13 @@ function drawLetter(g) {
     g.lineTo(53, 0); g.lineTo(38, 12); g.lineTo(38, 5); g.lineTo(24, 5);
     g.closePath(); g.fill(); g.stroke(); g.restore();
   }
-  if (G.floorNum === 1) {
+  if (G.floorNum === 1 && !l.urgent) {
     g.textAlign = 'center'; g.font = 'bold 13px ' + UI_SANS;
     g.strokeStyle = '#2a2118'; g.lineWidth = 4; g.fillStyle = '#fae7b0';
-    const hint = ready ? '开火 · 回射' : stamped ? '↔ 移开一格' : '射穿 → 移一格 → 开火';
-    g.strokeText(hint, 0, 40); g.fillText(hint, 0, 40);
+    const hint = ready ? '开火折纸 · 拦截敌弹' : stamped ? '移开一格 · 拉出折痕' : '射穿信封 → 移一格 → 开火';
+    const crowded = G.enemies.some(e => Math.abs(e.x-l.x)<82 && Math.abs(e.y-l.y-40)<32);
+    const y = crowded && l.y > 130 ? -43 : 46;
+    g.strokeText(hint, 0, y); g.fillText(hint, 0, y);
   }
   g.restore();
 }
