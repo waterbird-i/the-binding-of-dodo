@@ -35,7 +35,7 @@ function shadeColor(hex, amt) {
 // baked afterwards picks up the new stone/floor colors.
 const BASE_PAL = Object.assign({}, PAL);
 const FLOOR_THEMES = [
-  {}, {},                                                                       // BASEMENT I / II
+  { floor: '#ead6ac', wall: '#243b46' }, {},                                                                       // BASEMENT I / II
   { wall: '#54402a', wallLight: '#6b5335', wallDark: '#33260f', floor: '#a68d63', floorDark: '#8b7550', rock: '#8f7f66', rockDark: '#6c5f4a' },
   { wall: '#54402a', wallLight: '#6b5335', wallDark: '#33260f', floor: '#a68d63', floorDark: '#8b7550', rock: '#8f7f66', rockDark: '#6c5f4a' },
   { wall: '#3b3a3c', wallLight: '#514f52', wallDark: '#242325', floor: '#948f88', floorDark: '#7a746d', rock: '#726f6b', rockDark: '#514f4c' },
@@ -72,7 +72,8 @@ function buildRoomBase(room) {
   const g = c.getContext('2d');
   const rng = mulberry32(room.seed);
   const style = chapterStyle(THEME_DEPTH);
-  if (style === 'stone') bakeStoneRoom(g, rng, THEME_DEPTH);
+  if (THEME_DEPTH === 1) Tidebook.bake(g, rng, room);
+  else if (style === 'stone') bakeStoneRoom(g, rng, THEME_DEPTH);
   else bakeFleshRoom(g, rng, style === 'womb-cold');
   room._base = c;
   return c;
@@ -682,6 +683,7 @@ function bakeFleshRoom(g, rng, cold) {
 
 // rocks (drawn each frame is fine, few of them)
 function drawRock(g, cx, cy, seed) {
+  if (THEME_DEPTH === 1) return Tidebook.rock(g,cx,cy,seed);
   const t = tileRect(cx, cy);
   const rng = mulberry32(seed + cx * 31 + cy * 137);
   const x = t.x + TILE / 2, y = t.y + TILE / 2;
@@ -740,6 +742,7 @@ function traceStar(g, x, y, r) {
 }
 
 function drawDoor(g, side, state, kind) {
+  if (THEME_DEPTH === 1) return Tidebook.door(g,side,state,kind);
   const p = DOOR_POS[side];
   g.save();
   g.translate(p.x, p.y);

@@ -107,14 +107,19 @@ function render() {
   for (const e of G.enemies) drawList.push({ y: e.y, fn: () => drawEnemyByType(e) });
   for (const f of G.familiars) drawList.push({ y: f.y, fn: () => drawFamiliar(ctx, f) });
   const p = G.player;
-  if (G.state !== 'dead' || true) drawList.push({
+  drawList.push({
     y: p.y, fn: () => {
-      if (p.invuln > 0 && Math.floor(p.invuln * 14) % 2 === 0 && G.state === 'play') return; // blink
+      // Let the initial contact pose read at full opacity before flickering.
+      const blinkHurt = p.invuln > 0 && p.hurtFlash < 0.16 && Math.floor(p.invuln * 14) % 2 === 0 && G.state === 'play';
       // facing for the 8-direction wing pose: movement wins, else aim
       const fdx = p.moving ? p.vx : p.aimX, fdy = p.moving ? p.vy : p.aimY;
+      ctx.save();
+      if (blinkHurt) ctx.globalAlpha *= 0.48;
       drawDodo(ctx, p.x, p.y, {
-        walk: p.walk, moving: p.moving, aimX: p.aimX, aimY: p.aimY,
-        hurtFlash: p.hurtFlash > 0,
+        time: G.stats.time, charId: p.charId, motion: G.motionIndex, shot: p.shotPose,
+        charge: p.laser ? clamp(p.laserCharge / laserChargeTime(p), 0, 1) : 0,
+        walk: p.walk, gait: p.gait, moving: p.moving, aimX: p.aimX, aimY: p.aimY,
+        hurt: p.hurtFlash / 0.35, hitX: p.hitX, hitY: p.hitY,
         headColor: p.appearance.headColor, eyeColor: p.appearance.eyeColor,
         hat: p.appearance.hat, big: p.appearance.big,
         aura: rageBerserk(p) ? 'rgba(201,35,26,0.42)' : p.appearance.aura,
@@ -123,6 +128,7 @@ function render() {
         wings: p.flight, wingGrow: p.wingGrow, flap: p.flap,
         dirX: fdx, dirY: fdy,
       });
+      ctx.restore();
       // Holy Mantle bubble
       if (p.shieldUp) {
         ctx.save();
@@ -153,7 +159,7 @@ function render() {
 
   // projectiles + particles on top
   for (const t of G.tears) drawTear(ctx, t);
-  for (const s of G.eshots) drawEnemyShot(ctx, s);
+  if (G.floorNum !== 1) for (const s of G.eshots) drawEnemyShot(ctx, s);
   for (const b of G.beams) drawBeam(ctx, b);
   for (const l of G.lasers) {
     if (l.warm > 0) drawLaserLane(ctx, l.x, l.y, l.angle, l.len, l.w, l.du);
@@ -193,6 +199,9 @@ function render() {
     ctx.beginPath(); ctx.arc(pa.x, pa.y, pa.r, 0, TAU); ctx.fill();
     ctx.globalAlpha = 1;
   }
+
+  // Keep the contrasting ink outlines above hit debris on the paper stage.
+  if (G.floorNum === 1) for (const s of G.eshots) drawEnemyShot(ctx,s);
 
   // item info cards float above everything else in the room: pedestals,
   // pickups and shop wares all show name + effect when the player is near
@@ -330,6 +339,7 @@ function drawEnemyByType(e) {
     const groundY = e.y + e.r * 0.95;
     ctx.save();
     ctx.strokeStyle = 'rgba(240,230,210,' + (0.35 + 0.3 * Math.abs(Math.sin(e.anim * 18))) + ')';
+    if (G.floorNum === 1) ctx.strokeStyle = '#2959629e';
     ctx.lineWidth = 3;
     const ringR = e.r * (2.4 - 1.5 * k);
     ctx.beginPath(); ctx.ellipse(e.x, groundY, ringR, ringR * 0.42, 0, 0, TAU); ctx.stroke();
@@ -489,6 +499,7 @@ function renderHUD() {
   // on touch the left column slides below the corner buttons (see syncHudTop)
   ctx.save();
   ctx.translate(0, G.hudTop);
+  if (G.floorNum === 1) Tidebook.hud(ctx,p);
   if (G.floorCurse === 'unknown') {
     // curse of the unknown: the heart row collapses into a single '?'
     drawHeartShape(ctx, 34, 30, 15, '#3a2c22', PAL.outline);
@@ -525,7 +536,7 @@ function renderHUD() {
   ctx.fillText('× ' + p.coins, 48, 61);
   // bombs
   ctx.fillStyle = '#232019';
-  ctx.strokeStyle = PAL.outline;
+  ctx.strokeStyle = G.floorNum === 1 ? '#e4c59c' : PAL.outline;
   ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.arc(34, 86, 8, 0, TAU); ctx.fill(); ctx.stroke();
   ctx.strokeStyle = '#c9a437';
@@ -594,7 +605,12 @@ function renderHUD() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 13px ' + UI_SERIF;
   ctx.fillStyle = 'rgba(240,230,210,0.5)';
-  ctx.fillText(FLOOR_NAMES[G.floorNum - 1] || 'BASEMENT', W / 2, H - 18);
+  if (G.floorNum === 1) {
+    if (!G.enemies.some(e => e.isBoss)) {
+      ctx.fillStyle = '#332634'; ctx.font = 'italic bold 14px ' + UI_SERIF;
+      ctx.fillText('—  01  —', 343, 24);
+    }
+  } else ctx.fillText(FLOOR_NAMES[G.floorNum - 1] || 'BASEMENT', W / 2, H - 18);
   if (G.dev) {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#7fbf4a';
@@ -604,7 +620,8 @@ function renderHUD() {
 
   // boss hp bar
   const boss = G.enemies.find(e => e.isBoss);
-  if (boss) {
+  if (boss && G.floorNum === 1) Tidebook.bossMeter(ctx,boss);
+  else if (boss) {
     ctx.save();
     const bw = 300, bx = W / 2 - bw / 2, by = H - 44;
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
@@ -674,6 +691,11 @@ function renderFloorIntro() {
   const a = clamp(Math.min((fi.max - fi.t) / 0.35, fi.t / 0.6), 0, 1);
   ctx.save();
   ctx.globalAlpha = a;
+  if (fi.num === 1 && !fi.hard && !fi.curse) {
+    Tidebook.intro(ctx, a);
+    ctx.restore();
+    return;
+  }
   const bandY = H / 2 - 125, bandH = 226;
   const grad = ctx.createLinearGradient(0, bandY, 0, bandY + bandH);
   grad.addColorStop(0, 'rgba(8,5,3,0)');

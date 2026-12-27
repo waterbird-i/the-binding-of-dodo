@@ -48,10 +48,12 @@ function makePlayer(charId) {
     fireCd: 0,
     laserCharge: 0,                // Brimstone hold-to-charge progress (sec)
     invuln: 0,
-    walk: 0,
+    walk: 0,                       // one turn per left/right pair of steps
+    gait: { x: 0, y: 0, weight: 0, length: 40 },
     moving: false,
     aimX: 0, aimY: 1,
-    hurtFlash: 0,
+    hurtFlash: 0, hitX: 0, hitY: 0,
+    shotPose: null,
     blink: 0,                      // eyes-closed timer, set on every shot
     wingGrow: 0,                   // wings sprout-in timer after pickup
     flap: 0,                       // wing flap phase (advances while flight)
@@ -119,6 +121,14 @@ function pointHitsRock(room, x, y) {
 }
 
 // --- tears ---
+// Record a single impulse per volley. Turning to aim the next shot must
+// not redirect the recovery from the previous one.
+function startDodoShot(p, x, y, laser) {
+  const duration = laser ? 0.28 : clamp(p.fireCd * 0.88, 0.065, 0.225);
+  p.shotPose = { x, y, laser, duration, t: 0 };
+  p.blink = duration * 0.31;
+}
+
 function spawnPlayerTears(G, dirX, dirY) {
   replyToLetter(G);
   const p = G.player;
@@ -159,7 +169,7 @@ function spawnPlayerTears(G, dirX, dirY) {
     });
   }
   p.fireCd = p.fireDelay * rageFireMul(p);
-  p.blink = 0.12;                  // dodo blinks every time a tear leaves
+  startDodoShot(p, dirX, dirY, false);
   SFX.shoot();
 }
 
@@ -239,7 +249,7 @@ function fireBrimstone(G, dirX, dirY) {
     if (p.split > 0) splitBeamEnd(G, p, endX, endY, a);
   }
   p.fireCd = p.fireDelay * rageFireMul(p) * 1.8;
-  p.blink = 0.12;
+  startDodoShot(p, dirX, dirY, true);
   SFX.laser();
 }
 

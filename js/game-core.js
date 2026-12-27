@@ -47,6 +47,7 @@ const G = {
   floorIntro: null,       // {name, num, t, max} — banner shown entering a floor
   fadeT: 0,
   menuAnim: 0,
+  motionIndex: 0,         // visual setting, independent of the current run
   charIdx: 0,             // menu character selection
   menuDeny: 0,            // flash timer after trying to start a locked character
   menuRot: 0,             // animated ring rotation, in character-index units
@@ -155,6 +156,13 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Tab') {
     e.preventDefault();
     openFullMap('tab');
+    return;
+  }
+  if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && !e.altKey && G.state === 'play' && !G.paused) {
+    G.motionIndex = (G.motionIndex + 1) % DODO_STYLES.length;
+    if (!G.toast || G.toast.motion) {
+      G.toast = { title: DODO_STYLES[G.motionIndex].name, desc: 'V 切换动作', motion: true, t: 1.2 };
+    }
     return;
   }
   if (e.code === 'KeyE' && G.state === 'play' && !G.paused) {

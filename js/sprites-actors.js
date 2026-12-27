@@ -1,139 +1,286 @@
 'use strict';
-// ================= DODO (player) =================
-// o: {walk, moving, aimX, aimY, hurtFlash, headColor, eyeColor, hat, big,
-//     blink, wings, wingGrow, flap, dirX, dirY}
-// Strictly follows 全身-走路-白底.png: one giant head walking on two
-// outlined legs with chunky white boots — no torso, no arms; a C-ring ear
-// on each side; a short tilted antenna with a round knob; two solid dot
-// eyes (left bigger); a single thick smile stroke with bare round ends.
-function drawDodo(g, x, y, o) {
-  const moving = o.moving;
-  const swing = moving ? Math.sin(o.walk) : 0;
-  const bob = moving ? Math.abs(Math.sin(o.walk)) * 2.5 : 0;
-  const scale = o.big ? 1.18 : 1;
-  const headColor = o.hurtFlash ? '#ff9d94' : (o.headColor || '#ffffff');
-  // with wings dodo hovers: body lifts off, shadow shrinks under it
-  const hover = o.wings ? 4 + Math.sin((o.flap || 0) * 0.8) * 2 : 0;
+// Presentation only. All three poses use the same stride clock, contacts,
+// shot events and hit direction. Movement and hitboxes never read this table.
+const DODO_STYLES = [
+  { name: 'A · 轻踏', lift: 1,    bounce: 1,    sway: 1,    lean: 0.07, kick: 3.8, squash: 0.09, hit: 4.8 },
+  { name: 'B · 弹跳', lift: 1.15, bounce: 1.45, sway: 1.55, lean: 0.03, kick: 4.8, squash: 0.17, hit: 5.5 },
+  { name: 'C · 疾步', lift: 0.72, bounce: 0.54, sway: 0.55, lean: 0.16, kick: 5.6, squash: 0.06, hit: 6.2 },
+];
+
+function dodoReaction(o, style) {
+  const spring = o.motion === 1, quick = o.motion === 2;
+  const hurt = o.hurt || 0; // remaining fraction
+  const hitT = 1 - hurt;
+  const hx = o.hitX || 0, hy = o.hitY || 0;
+  const hit = hurt * hurt * Math.cos(hitT * (quick ? 9 : 7));
+  const flinch = clamp((hurt - 0.42) * 2.3, 0, 1);
+  // Recoil starts on the release frame, crosses neutral and settles. A
+  // real hit takes priority, including when the fire key is held down.
+  const shot = o.shot;
+  const t = shot ? shot.t : 1;
+  const power = (shot?.laser ? 1.3 : 1) * (1 - flinch);
+  const press = (1 - t) * (1 - t) * power;
+  const kick = press * Math.cos(t * (spring ? 7.4 : quick ? 10 : 6.3));
+  const sx = shot?.x || 0, sy = shot?.y || 0;
+  const charge = (o.charge || 0) * (1 - flinch);
+  const dx = style.hit * hx * hit - sx * style.kick * kick;
+  const dy = style.hit * hy * hit - sy * style.kick * kick;
+  const hop = spring ? Math.sin(hitT * TAU) * hurt * 8 + Math.sin(t * TAU) * press * 5 : 0;
+  const squeeze = 0.08 * charge + style.squash * (kick + hit * 1.24);
+  return {
+    dx, dy: dy * 0.72 - hop + 1.8 * charge,
+    tilt: dx * (spring ? 0.032 : 0.017) + (quick ? 0.08 : 0.045) * hx * hit,
+    squeeze, press, flinch, charge,
+    fx: lerp(o.aimX || 0, sx, press / 1.3),
+    fy: lerp(o.aimY || 0, sy, press / 1.3),
+  };
+}
+
+// Two short brush marks follow the tear. Fade before the next rapid shot.
+function drawDodoPuff(g, shot) {
+  const t = shot.t / 0.55;
+  if (t >= 1 || shot.laser) return;
   g.save();
-  g.translate(x, y);
-  // shadow
-  g.fillStyle = o.wings ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.3)';
-  g.beginPath(); g.ellipse(0, 28, 20 * scale * (o.wings ? 0.85 : 1), 8, 0, 0, TAU); g.fill();
-  g.scale(scale, scale);
-  g.translate(0, -bob - hover);
+  g.translate(0, -10);
+  g.rotate(Math.atan2(shot.y, shot.x));
+  g.globalAlpha *= (1 - t) * Math.min(1, shot.duration * 6);
+  g.fillStyle = '#86c8c5';
+  g.strokeStyle = '#302230';
+  g.lineWidth = 1.2;
+  for (const s of [-1, 1]) {
+    const d = 29 + t * 19, k = s * (8 + t * 5);
+    g.beginPath(); g.moveTo(d, k);
+    g.quadraticCurveTo(d + 5, k + s * 4, d + 10 - s * 2, k + s * 4);
+    g.quadraticCurveTo(d + 6, k + s, d, k); g.fill(); g.stroke();
+  }
+  g.restore();
+}
 
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-
-  // item aura glows behind the whole body
-  if (o.aura) {
+// Short ink strokes on the side of contact, clear of the eyes and boots.
+function drawDodoImpact(g, o) {
+  const t = (1 - o.hurt) / 0.44;
+  if (t < 0 || t >= 1) return;
+  g.save();
+  g.translate(0, -11);
+  g.rotate(Math.atan2(-o.hitY, -o.hitX));
+  g.globalAlpha *= 1 - t * t;
+  for (const s of [-1, 0, 1]) {
     g.save();
-    g.globalAlpha = 0.75;
-    g.fillStyle = o.aura;
-    g.beginPath(); g.ellipse(0, -8, 32, 30, 0, 0, TAU); g.fill();
+    g.rotate(s * 0.36 - 0.05);
+    g.translate(32 + 10 * t + 2 * s, 0);
+    const tip = (s === 0 ? 14 : s < 0 ? 9 : 6) * (1 - t);
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(tip, -2.8); g.lineTo(tip + 1, 1); g.closePath();
+    g.fillStyle = '#ffe9b9'; g.fill();
+    g.lineWidth = 1.4; g.strokeStyle = '#802e37'; g.stroke();
     g.restore();
   }
+  g.restore();
+}
 
-  // ---- wings (flight item): drawn behind legs & head ----
-  if (o.wings) drawDodoWings(g, o, headColor);
+// Local ankle path for one boot. Phase zero is mid-stance. While planted,
+// the foot travels back by the distance the body has travelled forward.
+function dodoFoot(phase, side, length) {
+  const t = ((phase / TAU + (side > 0 ? 0.5 : 0)) % 1) - 0.5;
+  const stance = Math.min(0.21, 15 / length);
+  const swing = Math.max(0, (Math.abs(t) - stance) / (0.5 - stance));
+  const a = swing * Math.PI / 2;
+  const travel = -clamp(t, -stance, stance) * length * Math.cos(a);
+  // The heel leads on the way down, the toe trails on the way up.
+  const lift = Math.sin(a) * (7 - 0.12 * travel);
+  const roll = Math.sin(2 * a) * (t > 0 ? 0.35 : -0.2) - 0.009 * travel;
+  return { travel, lift, roll };
+}
 
-  // ---- legs: outlined white tubes ending in big white boots ----
-  // Each limb is a black stroke with a lighter core stroke on top,
-  // producing the outlined doodle look of the reference. No torso, no arms.
-  const strokeLimb = (pts, color, lw) => {
-    g.strokeStyle = color; g.lineWidth = lw;
-    g.beginPath();
-    g.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
-    g.stroke();
+// Dodo is cut from a single scrap. Keep a fixed collision origin, even while
+// the face recoils, the boots walk in another direction or the wings lift it.
+function drawDodo(g, x, y, o) {
+  const ink = '#291828';
+  const style = DODO_STYLES[o.motion] || DODO_STYLES[0];
+  const pose = dodoReaction(o, style);
+  const spring = o.motion === 1, quick = o.motion === 2;
+  const paper = o.hurt > 0.85 ? '#fff5e4' : o.hurtFlash || o.hurt > 0.46 ? '#ffac95' : (o.headColor || '#fff2d7');
+  const headColor = paper === '#f7f3e9' ? '#fff2d9' : paper;
+  const phase = o.walk || 0;
+  // Standalone portraits and the menu can supply just a phase and a pose.
+  const weight = o.gait?.weight ?? (o.moving ? 1 : 0);
+  const walk = o.wings ? 0 : weight;
+  const heading = o.gait?.x ?? 0;
+  const depth = o.gait?.y ?? 1;
+  const lateral = Math.abs(heading) * walk;
+  const transfer = Math.cos(phase) * walk;
+  const sway = transfer * (1.75 - lateral) * style.sway;
+  const load = Math.cos(phase * 2 + 0.4) * walk;
+  const ax = clamp(pose.fx, -1, 1), ay = clamp(pose.fy, -1, 1);
+  const hover = o.wings ? 4 + Math.sin((o.flap || 0) * 0.8) * 2 : 0;
+  const big = o.big ? 1.18 : 1;
+  const time = o.time ?? phase;
+  const bob = Math.sin(time * 3.2) * 0.8 * (1 - walk) + (3.3 * walk - 2.2 * load) * style.bounce;
+  const dot = (cx, cy, rx, ry, color) => {
+    g.fillStyle = color;
+    g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU); g.fill();
   };
-  const drawLeg = (leg, foot) => {
-    strokeLimb(leg, PAL.outline, 7.5);
-    strokeLimb(foot, PAL.outline, 13.5);
-    strokeLimb(leg, headColor, 3.2);
-    strokeLimb(foot, headColor, 8);
-  };
-  // back (right) leg: bent at the knee, boot pointing left
-  const kneeR = [13 - swing * 2.5, 13.5];
-  const ankleR = [11 - swing * 7, 23.5 - Math.abs(swing)];
-  drawLeg([[7, 2], kneeR, ankleR], [ankleR, [ankleR[0] - 8.5, ankleR[1] + 1.5]]);
-  // front (left) leg: straight long stride, big boot pointing down-left
-  const ankleL = [-13 + swing * 7, 23 - Math.abs(swing) * 1.5];
-  drawLeg([[-6, 2], ankleL], [ankleL, [ankleL[0] - 9, ankleL[1] + 4]]);
-
-  // ---- C-ring ears on both sides (drawn behind the head so the head
-  // outline slices them into crescents, as in the reference) ----
-  g.fillStyle = headColor;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4;
-  g.beginPath(); g.ellipse(-24.5, -12.7, 6.2, 6.8, -0.2, 0, TAU); g.fill(); g.stroke();
-  g.beginPath(); g.ellipse(24.5, -8, 6.0, 6.6, 0.2, 0, TAU); g.fill(); g.stroke();
-
-  // ---- head: giant, wider than tall, extra-thick outline ----
   g.save();
-  g.rotate(-0.05);
-  g.fillStyle = headColor;
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 5.5;
+  g.translate(x, y);
+  g.lineCap = g.lineJoin = 'round';
+  dot(1, 27, (o.wings ? 15 : 22 + lateral * 2) * big, 6, 'rgba(13,7,23,.33)');
+  g.scale(big, big);
+  g.translate(0, -hover);
+  if (o.aura) dot(0, -8, 32, 30, o.aura);
+  if (o.wings) drawDodoWings(g, o, headColor);
+  if (o.hurt > 0.56) drawDodoImpact(g, o);
+  else if (o.shot) drawDodoPuff(g, o.shot);
+
+  // Render the cooler, far leg first. In profile the tracks narrow, while
+  // walking up/down foreshortens the stride and leaves both feet visible.
+  for (const side of [1, -1]) {
+    const foot = dodoFoot(phase, side, o.gait?.length ?? 72);
+    const stride = foot.travel * walk / big;
+    // A short airborne interval at the top of the springy stride only.
+    const hop = spring ? 2.6 * Math.max(0, -load) : 0;
+    const lift = foot.lift * walk * style.lift + hop;
+    const trail = o.wings ? Math.sin((o.flap || 0) * 0.5) * side * 1.8 : 0;
+    const toe = side * (1 - lateral) + heading * walk;
+    const bx = side * (10 - 8 * lateral) + heading * (stride - 3 * weight) + trail;
+    // Offset the tracks perpendicular to diagonal travel so neither boot
+    // disappears behind the other during the passing pose.
+    const stagger = 1.5 * lateral + 6 * depth * heading * walk;
+    const by = 22 + walk + depth * stride * 0.36 - lift - side * stagger
+      - (o.wings ? 3 + trail : 0);
+    const hipX = side * (5 - lateral * 2) + sway + pose.dx * 0.72;
+    const hipY = -2 - bob + pose.dy;
+    const bend = 1.2 + 0.57 * lift;
+    const kneeX = (hipX + bx) / 2 + toe * bend;
+    const kneeY = (by + 8 + hipY) / 2 - lift * 0.18;
+    const boot = side === 1 && headColor === '#fff2d9' ? '#b7cdc1' : headColor;
+    if (!o.wings && walk > 0) {
+      const contact = walk * Math.max(0, 1 - lift / 5);
+      dot(bx + 4 * toe, by + lift + 5, 9, 2, 'rgba(25,14,30,' + contact * 0.3 + ')');
+    }
+    // The leg and shoe share a single ankle in body space. Ink both edges
+    // first, then run the fill down the shin and into the rotating heel.
+    const leg = new Path2D();
+    leg.moveTo(hipX, hipY);
+    leg.bezierCurveTo(kneeX, kneeY - 3, kneeX, kneeY, bx, by);
+    g.lineWidth = 9.8; g.strokeStyle = ink; g.stroke(leg);
+    g.save();
+    g.translate(bx, by);
+    // Roll about the ankle, letting the toe move continuously through a
+    // reversal instead of mirroring the entire boot in one frame.
+    g.rotate(toe * (foot.roll * walk - 0.06));
+    g.translate(3.35 * toe, 0);
+    const width = 7.1 + 1.35 * Math.abs(toe);
+    g.beginPath(); g.moveTo(-width, 0);
+    g.bezierCurveTo(-width + 0.8, -7, width - 0.8, -7, width, 0);
+    g.quadraticCurveTo(width + 0.4, 5, width - 5, 5);
+    g.quadraticCurveTo(0, 5.8, 4 - width, 5);
+    g.quadraticCurveTo(-width, 5, -width, 0);
+    g.lineWidth = 5.6; g.stroke();
+    g.fillStyle = boot; g.fill();
+    g.restore();
+    g.lineWidth = 4.8; g.strokeStyle = boot; g.stroke(leg);
+    if (o.charId === 'gambler' && side < 0) {
+      g.save(); g.translate(bx, by);
+      g.rotate(toe * (foot.roll * walk - 0.06));
+      for (const i of [-1, 0, 1]) dot(3.35 * toe + i * 4, 1 - i * toe, 1.25, 1.25, '#146a4b');
+      g.restore();
+    }
+  }
+  g.translate(sway + pose.dx, -bob + pose.dy);
+  g.rotate(-0.045 + transfer * 0.048 * style.sway + heading * walk * style.lean + ax * 0.045 + pose.tilt);
+  g.scale(1 + pose.squeeze * 0.8 + load * 0.018, 1 - pose.squeeze - load * 0.025);
+  for (const side of [-1, 1]) {
+    const reach = Math.max(0, side * ax) * pose.press;
+    const ex = side * (24 + 3.5 * reach - 1.8 * pose.charge);
+    const ey = -11 + side * 1.8 + side * transfer * style.sway - 4 * pose.flinch + (1 + ay * 5) * pose.press;
+    dot(ex, ey, 8 + reach, 8.3, ink);
+    dot(ex, ey, 4.1 + reach, 4.7, headColor);
+    if (o.charId === 'dark') dot(ex + side * 2, ey + 5, 2.5, 4, '#cda5ff');
+  }
+
+  // Rounded head with a soft shadow along the lower cheek.
+  g.save();
   g.beginPath();
-  g.ellipse(0, -12, 23, 18.7, 0, 0, TAU);
-  g.fill();
+  g.moveTo(11,-30); g.bezierCurveTo(18,-27.9, 21.8,-23.2, 23,-17);
+  g.bezierCurveTo(29,14, -21,16, -23,-8);
+  g.bezierCurveTo(-26,-25, -9,-36, 11,-30);
+  g.closePath();
+  g.fillStyle = headColor; g.fill();
+  g.lineWidth = 4.7; g.strokeStyle = ink; g.stroke();
+  g.clip();
+  g.beginPath(); g.moveTo(-22,-20);
+  g.bezierCurveTo(-16,5, 9,9, 24,-9);
+  g.lineTo(22,14); g.lineTo(-26,12); g.closePath();
+  g.fillStyle = 'rgba(40,109,109,.27)'; g.fill();
+  g.restore();
+  if (!o.locked) {
+    g.beginPath(); g.moveTo(-17,-21); g.quadraticCurveTo(-11,-28,-4,-28);
+    g.strokeStyle = 'rgba(255,255,245,.72)'; g.lineWidth = 1.7; g.stroke();
+  }
+  const lag = walk * (3.2 * Math.cos(phase - 0.8) * style.sway - 3.8 * heading);
+  const tip = 5 + lag - pose.dx * 1.35 + Math.sin(time * 3.2) * 1.4;
+  const tipY = -41 + pose.flinch * 4 + pose.charge * 2;
+  g.beginPath(); g.moveTo(0,-31);
+  if (o.charId === 'rage') { g.lineTo(-2,-37); g.lineTo(4,-36); }
+  g.quadraticCurveTo(2 - lag * 0.25,-37,tip,tipY);
+  g.lineWidth = 4; g.strokeStyle = ink; g.stroke();
+  dot(tip,tipY,4.4,3.7,ink);
+  if (!o.locked) dot(tip-0.8,tipY-1,1.7,1,'#edb978');
+
+  g.save();
+  g.translate(ax * (2.6 + pose.press * 1.5) - pose.dx * 0.28, ay * 2);
+  if (!o.locked) {
+    for (const x of [-16, 14]) {
+      g.beginPath();
+      g.moveTo(x-1,-10); g.lineTo(x+0.6,-12);
+      g.moveTo(x+1,-9); g.lineTo(x+2.6,-11);
+      g.strokeStyle = '#d96f4c'; g.lineWidth = 1.25; g.stroke();
+    }
+  }
+  const eye = o.eyeColor || ink;
+  if (pose.flinch > 0.16) {
+    g.lineWidth = 2.6; g.strokeStyle = eye;
+    for (const s of [-1, 1]) {
+      const cx = s * 5.8 - 3;
+      g.beginPath(); g.moveTo(cx + s * 2, -20); g.lineTo(cx - s * 2, -17);
+      g.lineTo(cx + s * 2, -14); g.stroke();
+    }
+  } else if (o.blink) {
+    g.strokeStyle = eye; g.lineWidth = 2.7;
+    for (const cx of [-9, 2]) {
+      g.beginPath(); g.moveTo(cx-3,-17);
+      g.quadraticCurveTo(cx,quick ? -17 : -13,cx+3,-17); g.stroke();
+    }
+  } else {
+    dot(-9,-17,3.2,4,eye); dot(2,-16,2.6,3.3,eye);
+  }
+  if (o.brow === 'angry' || pose.charge > 0.35 || (quick && pose.press > 0.02)) {
+    g.beginPath(); g.moveTo(-14,-25); g.lineTo(-5,-22);
+    g.moveTo(7,-24); g.lineTo(-1,-21); g.lineWidth = 3; g.strokeStyle = ink; g.stroke();
+  }
+  g.strokeStyle = ink; g.lineWidth = 3.8;
+  g.beginPath();
+  if (pose.flinch > 0.06) {
+    if (quick) {
+      g.moveTo(-3,-5); g.lineTo(0,-8); g.lineTo(4,-6); g.lineTo(7,-9);
+    } else {
+      g.ellipse(2,-6,4.7,2.4 + pose.flinch * (spring ? 3 : 1.5),-0.14,0,TAU);
+      g.fillStyle = ink; g.fill();
+      dot(2,-4,3.2,1.6,'#f18773');
+      g.beginPath();
+    }
+  } else if (o.hurt > 0.15) {
+    g.moveTo(-2,-6); g.quadraticCurveTo(3,-9,8,-6);
+  } else if (pose.press > 0.1) {
+    const wide = spring ? 5 : quick ? 2.4 : 3.4;
+    dot(2,-7,wide,2.6 + Math.min(1,pose.press) * (spring ? 3.6 : 1.6),ink);
+    if (spring) dot(2,-5,2.6,1.3,'#e7806b');
+    g.beginPath();
+  } else if (pose.charge > 0.08) {
+    g.moveTo(-3,-6); g.quadraticCurveTo(2,-7 - 4 * pose.charge,8,-7);
+  } else if (o.hurtFlash) g.arc(3,-7,4,0,TAU);
+  else { g.moveTo(-1,-7); g.quadraticCurveTo(7,-1,13,-11); }
   g.stroke();
   g.restore();
-
-  // ---- antenna: short thick stem leaning right + small round knob ----
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 4.2;
-  g.beginPath();
-  g.moveTo(0.5, -28);
-  g.lineTo(3.5, -38.5);
-  g.stroke();
-  g.fillStyle = PAL.outline;
-  g.beginPath();
-  g.ellipse(4.3, -41, 4.3, 3.3, -0.35, 0, TAU);
-  g.fill();
-
-  // ---- face: two solid dot eyes — left bigger and higher; follow aim.
-  // While a tear is leaving, both eyes squeeze shut (blink) ----
-  const ax = clamp(o.aimX || 0, -1, 1) * 3;
-  const ay = clamp(o.aimY || 0, -1, 1) * 2.5;
-  if (o.blink) {
-    g.strokeStyle = o.eyeColor || '#17110c';
-    g.lineWidth = 2.8;
-    g.beginPath();
-    g.moveTo(-12.2 + ax, -18.5 + ay);
-    g.quadraticCurveTo(-9 + ax, -16 + ay, -5.8 + ax, -18.5 + ay);
-    g.moveTo(0 + ax, -17 + ay);
-    g.quadraticCurveTo(2.5 + ax, -15 + ay, 5 + ax, -17 + ay);
-    g.stroke();
-  } else {
-    g.fillStyle = o.eyeColor || '#17110c';
-    g.beginPath();
-    g.ellipse(-9 + ax, -18.5 + ay, 3.2, 4.1, -0.15, 0, TAU);
-    g.fill();
-    g.beginPath();
-    g.ellipse(2.5 + ax, -17 + ay, 2.5, 3.2, 0.12, 0, TAU);
-    g.fill();
-  }
-  // angry character variant: two brows slanting down toward the beak
-  if (o.brow === 'angry') {
-    g.strokeStyle = PAL.outline;
-    g.lineWidth = 3.2;
-    g.beginPath();
-    g.moveTo(-14.5 + ax, -26 + ay); g.lineTo(-4.5 + ax, -22 + ay);
-    g.moveTo(8.5 + ax, -23.5 + ay); g.lineTo(-0.5 + ax, -20.5 + ay);
-    g.stroke();
-  }
-  // ---- mouth: one thick smile arc, bare round ends (no end knob) ----
-  g.strokeStyle = PAL.outline;
-  g.lineWidth = 3.8;
-  if (o.hurtFlash) {
-    g.beginPath(); g.arc(3 + ax, -9 + ay, 4.5, 0, TAU); g.stroke();
-  } else {
-    g.beginPath();
-    g.arc(3.2 + ax, -16.5 + ay, 10.3, 0.14 * Math.PI, 0.62 * Math.PI);
-    g.stroke();
-  }
 
   // hat / crown (item appearance)
   if (o.hat === 'crown') {
@@ -229,6 +376,7 @@ function drawDodoWings(g, o, headColor) {
 
 // ================= TEARS =================
 function drawTear(g, t) {
+  if (THEME_DEPTH === 1) return Sketch.tear(g,t);
   g.save();
   // shadow on floor
   g.fillStyle = 'rgba(0,0,0,0.22)';
@@ -245,6 +393,7 @@ function drawTear(g, t) {
 }
 
 function drawEnemyShot(g, s) {
+  if (THEME_DEPTH === 1) return Sketch.shot(g,s);
   g.save();
   g.fillStyle = 'rgba(0,0,0,0.22)';
   g.beginPath(); g.ellipse(s.x, s.y + 12, s.r * 0.9, s.r * 0.4, 0, 0, TAU); g.fill();
@@ -260,6 +409,7 @@ function drawEnemyShot(g, s) {
 
 // ================= ENEMIES =================
 function drawGaper(g, e) {
+  if (THEME_DEPTH === 1) return Sketch.snap(g,e);
   const bob = Math.abs(Math.sin(e.anim * 6)) * 2;
   g.save();
   g.translate(e.x, e.y);
@@ -305,6 +455,7 @@ function drawGaper(g, e) {
 }
 
 function drawFly(g, e) {
+  if (THEME_DEPTH === 1) return Sketch.moth(g,e);
   const bz = Math.sin(e.anim * 14) * 3;
   g.save();
   g.translate(e.x, e.y + bz);
@@ -366,6 +517,7 @@ function drawSpitter(g, e) {
 }
 
 function drawHopper(g, e) {
+  if (THEME_DEPTH === 1) return Sketch.frog(g,e);
   // small jumping enemy
   const air = e.z || 0;
   g.save();

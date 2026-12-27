@@ -55,6 +55,8 @@ function unpackCheckpoint(raw) {
   const p = s.player;
   check(onFloor(p) && lookup(CHAR_BY_ID, p.charId) && record(p.appearance) && record(p.transforms));
   const base = makePlayer(p.charId);
+  // Version 1 saves predate the walk and recoil poses. Resume at rest.
+  Object.assign(p, { gait: base.gait, shotPose: null, hitX: 0, hitY: 0 });
   for (const k in base) {
     if (typeof base[k] === 'number') check(Number.isFinite(p[k]));
     if (typeof base[k] === 'boolean') check(typeof p[k] === 'boolean');

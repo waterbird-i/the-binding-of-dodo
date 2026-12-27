@@ -535,15 +535,22 @@ function hurtPlayer(G, dmg, fromX, fromY, source = '接触伤害') {
   }
   // 受击无敌帧：轻松档 ×1.2（1.1 → 1.32s），标准 / 硬核未定义该键 → ×1，一个数没变
   p.invuln = 1.1 * diffMul('invulnMul') + (p.invulnBonus || 0);
-  p.hurtFlash = 0.35;
-  G.shake = 10;
-  // screen-level readout (renderHUD's bloom) + a haptic tick where supported
-  G.hurtT = 0.45;
-  haptic(16);
-  SFX.hurt();
-  spawnBlood(G, p.x, p.y, 8);
-  // knock player away
   const a = Math.atan2(p.y - fromY, p.x - fromX);
+  if (dmg > 0) {
+    p.hitX = Math.cos(a);
+    p.hitY = Math.sin(a);
+    p.hurtFlash = 0.35;
+    G.shake = 10;
+    G.hurtT = 0.45;
+    haptic(16);
+    SFX.hurt();
+    spawnBlood(G, p.x, p.y, 8);
+  } else {
+    // Fully absorbed. Keep knockback, invulnerability and the particle count.
+    G.shake = Math.max(G.shake, 3);
+    SFX.thud();
+    spawnSplash(G, p.x, p.y, '#cfe8ff', 4 / 3, true);
+  }
   p.vx += Math.cos(a) * 220;
   p.vy += Math.sin(a) * 220;
   resolvePlayerDeath(G, source);

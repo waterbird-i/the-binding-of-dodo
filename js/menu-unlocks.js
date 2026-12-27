@@ -109,7 +109,7 @@ function unlockArtFn(u) {
   return g => {
     g.scale(0.52, 0.52);
     g.translate(0, 14);
-    drawDodo(g, 0, 0, { walk: 0, moving: false, aimX: 0, aimY: 0.3,
+    drawDodo(g, 0, 0, { charId: c.id, walk: 0, moving: false, aimX: 0, aimY: 0.3,
       headColor: prev.headColor, eyeColor: prev.eyeColor,
       aura: prev.aura, brow: prev.brow });
   };

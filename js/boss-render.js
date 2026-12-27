@@ -17,8 +17,19 @@ function drawBossByDef(g, e) {
     g.strokeStyle = e.def.dumate ? 'rgba(126,140,242,0.9)' : 'rgba(201,35,26,0.85)';
     g.lineWidth = 3.5;
     for (const m of marks) {
+      const slam = e.atk === 'slam' && m === e.mark && e.def.id === 'gluttono';
       g.setLineDash(m.locked ? [] : [9, 7]);
-      g.beginPath(); g.arc(m.x, m.y, m.r, 0, TAU); g.stroke();
+      g.beginPath(); g.arc(m.x, m.y, m.r, 0, TAU);
+      if (slam) {
+        g.fillStyle = 'rgba(199,46,28,0.13)';
+        g.fill();
+      }
+      g.stroke();
+      if (slam && !m.locked) {
+        g.setLineDash([]);
+        g.beginPath(); g.moveTo(m.x - 7, m.y); g.lineTo(m.x + 7, m.y);
+        g.moveTo(m.x, m.y - 7); g.lineTo(m.x, m.y + 7); g.stroke();
+      }
     }
     g.setLineDash([]);
     g.restore();
@@ -65,7 +76,8 @@ function drawBossByDef(g, e) {
 
   const skin = e.flash > 0 ? '#ffffff' : pal.skin;
   if (f.wings) drawBossWings(g, e, pal);
-  (BOSS_FORMS[e.def.form] || BOSS_FORMS.blob)(g, e, skin, pal, f);
+  if (THEME_DEPTH === 1 && e.def.id === 'gluttono') Sketch.gluttono(g,e);
+  else (BOSS_FORMS[e.def.form] || BOSS_FORMS.blob)(g, e, skin, pal, f);
   if (f.horns) drawBossHorns(g, e, pal);
   if (f.crown) drawBossCrown(g, e);
   if (f.halo) drawBossHalo(g, e);

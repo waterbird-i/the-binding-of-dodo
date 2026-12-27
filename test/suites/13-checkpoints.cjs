@@ -57,6 +57,14 @@ module.exports = async ({ context }) => {
     ok('新开先确认', await page.evaluate(() => G.confirmReplace && G.state === 'menu'));
     await page.keyboard.press('Escape');
     eq('取消覆盖原槽逐字不变', await page.evaluate(() => localStorage.getItem(RUN_KEY)), initial.slot);
+    ok('旧续局存档能恢复行走与攻击动画', await page.evaluate(() => {
+      const old = JSON.parse(localStorage.getItem(RUN_KEY));
+      for (const name of ['gait', 'shotPose', 'hitX', 'hitY']) delete old.player[name];
+      const { player } = unpackCheckpoint(JSON.stringify(old));
+      updateDodoWalk(player, 3, 0, 1 / 60);
+      return player.gait.x > 0 && player.gait.weight > 0 && !player.shotPose &&
+        player.hitX === 0 && player.hitY === 0;
+    }));
     await page.reload();
     await page.keyboard.press('c');
     await frames(page);

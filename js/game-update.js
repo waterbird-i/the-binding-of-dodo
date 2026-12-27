@@ -1,4 +1,25 @@
 'use strict';
+// Drive the feet from actual travel after wall/rock resolution. The body can
+// ease into its new pose without changing motion, aim or shot inheritance.
+function updateDodoWalk(p, dx, dy, dt) {
+  if (dt <= 0) return;
+  const gait = p.gait;
+  const distance = Math.hypot(dx, dy);
+  const speed = distance / dt;
+  p.moving = speed > 3;
+  if (p.moving) {
+    // Longer strides at speed keep the cadence readable with speed upgrades.
+    gait.length = 40 + 0.26 * speed;
+    p.walk = (p.walk + TAU * distance / gait.length) % TAU;
+    const turn = gait.weight === 0 ? 1 : 1 - Math.exp(-30 * dt);
+    gait.x = lerp(gait.x, dx / distance, turn);
+    gait.y = lerp(gait.y, dy / distance, turn);
+  }
+  const target = p.moving ? Math.min(1, speed / 95) : 0;
+  gait.weight = lerp(gait.weight, target, 1 - Math.exp(-24 * dt));
+  if (!target && gait.weight < 0.005) gait.weight = 0;
+}
+
 // ---------------- update ----------------
 function updatePlay(dt) {
   const p = G.player;
@@ -20,7 +41,7 @@ function updatePlay(dt) {
   ix += touch.moveX; iy += touch.moveY;
   const il = Math.hypot(ix, iy);
   if (il > 1) { ix /= il; iy /= il; }
-  const damp = 1 - Math.pow(0.0001, dt); // ~fast approach
+  const startX = p.x, startY = p.y;
   const ms = p.moveSpeed + rageSpeedAdd(p);
   p.vx += (ix * ms - p.vx) * Math.min(1, dt * 11);
   p.vy += (iy * ms - p.vy) * Math.min(1, dt * 11);
@@ -28,13 +49,16 @@ function updatePlay(dt) {
   p.y += p.vy * dt;
   // dodo wings: flying ignores rocks and other floor obstacles
   collideWithRoom(p, G.room, p.flight);
-  p.moving = Math.hypot(p.vx, p.vy) > 30;
-  if (p.moving) p.walk += dt * 11;
+  updateDodoWalk(p, p.x - startX, p.y - startY, dt);
   if (p.flight) p.flap += dt * (p.moving ? 13 : 8);
   p.fireCd -= dt;
   p.invuln = Math.max(0, p.invuln - dt);
   p.hurtFlash = Math.max(0, p.hurtFlash - dt);
   p.blink = Math.max(0, p.blink - dt);
+  if (p.shotPose) {
+    p.shotPose.t += dt / p.shotPose.duration;
+    if (p.shotPose.t >= 1) p.shotPose = null;
+  }
   p.wingGrow = Math.max(0, p.wingGrow - dt * 1.4);
   updateRage(p, dt);
 

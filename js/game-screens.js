@@ -5,30 +5,7 @@ const RESTART_BOX = { x: W / 2 - 295, y: 453, w: 277, h: 58 };
 const TITLE_BOX = { x: W / 2 + 18, y: 453, w: 277, h: 58 };
 const ENDING_BOX = { x: W / 2 - 130, y: 163, w: 260, h: 44 };
 function renderMenu() {
-  G.menuAnim += 1 / 60;
-  // dark backdrop
-  ctx.fillStyle = '#120d09';
-  ctx.fillRect(0, 0, W, H);
-  // vignette spot
-  const rad = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 480);
-  rad.addColorStop(0, 'rgba(200,170,120,0.18)');
-  rad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = rad;
-  ctx.fillRect(0, 0, W, H);
-
-  // title
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#e8dcc0';
-  ctx.strokeStyle = '#000';
-  ctx.font = 'bold 30px ' + UI_SERIF;
-  ctx.fillText('The Binding of', W / 2, 58);
-  ctx.font = 'bold 72px ' + UI_SERIF;
-  ctx.lineWidth = 10;
-  ctx.strokeText('dodo', W / 2, 146);
-  ctx.fillStyle = '#c9231a';
-  ctx.fillText('dodo', W / 2, 146);
-  ctx.restore();
+  Tidebook.frontispiece(ctx);
 
   drawMailButton(POST_BOX, IS_TOUCH ? '旧邮局' : 'O · 旧邮局', 'post');
 
@@ -49,12 +26,12 @@ function renderMenu() {
   ctx.font = 'bold 17px ' + UI_SANS;
   ctx.fillText('难度 · ' + diffDef().label, dr.x + dr.w / 2, dr.y + 23);
   ctx.font = '12px ' + UI_SANS;
-  ctx.fillStyle = 'rgba(200,186,158,0.62)';
+  ctx.fillStyle = 'rgba(240,224,190,0.85)';
   ctx.fillText((IS_TOUCH ? '点击切换' : '↑↓ 切换') + '　' + diffDef().desc, dr.x + dr.w / 2, dr.y + 45, dr.w - 14);
   ctx.restore();
 
   // character ring, Isaac style: the picked dodo stands front and center,
-  // the other two wait behind on the ellipse
+  // the other four wait behind on the ellipse
   G.menuDeny = Math.max(0, G.menuDeny - 1 / 60);
   G.menuRot += (G.menuRotT - G.menuRot) * 0.14;
   if (Math.abs(G.menuRotT - G.menuRot) < 0.002) G.menuRot = G.menuRotT;
@@ -66,7 +43,7 @@ function renderMenu() {
     ctx.save();
     ctx.translate(pos.x, pos.y);
     ctx.scale(pos.scale, pos.scale);
-    ctx.globalAlpha = 0.42 + 0.58 * pos.depth;
+    ctx.globalAlpha = 0.68 + 0.32 * pos.depth;
     if (selected) {
       ctx.strokeStyle = locked
         ? 'rgba(163,39,27,' + (0.5 + 0.3 * Math.sin(G.menuAnim * 6)) + ')'
@@ -83,8 +60,9 @@ function renderMenu() {
     }
     const prev = makePlayer(c.id).appearance;
     drawDodo(ctx, 0, 0, {
-      walk: G.menuAnim * 11, moving: selected, aimX: 0, aimY: 0.3,
-      headColor: locked ? '#332e29' : prev.headColor,
+      charId: locked ? null : c.id, locked, time: G.menuAnim,
+      walk: G.menuAnim * 9, moving: selected, aimX: 0, aimY: 0.3,
+      headColor: locked ? '#938678' : prev.headColor,
       eyeColor: locked ? '#1c1915' : prev.eyeColor,
       aura: locked ? null : prev.aura,
       brow: locked ? null : prev.brow,
@@ -122,7 +100,7 @@ function renderMenu() {
     ? '种子或开发者局 · 继续投递不解锁、不上榜' : '继续投递保留解锁资格，续局不上榜', W / 2, 505, 850);
   else ctx.fillText(IS_TOUCH
     ? '点角色切换　左摇杆移动　右侧四向射击　点小地图查看全图'
-    : '← → 选人　WASD 移动　方向键射击　E 炸弹　空格 道具　Tab 全图'
+    : '← → 选人　WASD 移动　方向键射击　E 炸弹　空格 道具　Tab 全图　V 切换动作'
       + (G.pendingSeedStr ? '　种子 ' + G.pendingSeedStr : '　S 种子'), W / 2, 505, 900);
   const doneN = UNLOCK_DEFS.filter(u => metaHas(u.id)).length;
   ctx.font = '16px ' + UI_SANS;
@@ -722,6 +700,7 @@ function loop(t) {
   if (G.paused) G.pauseAnim += dt;
   else if (G.state === 'play') updatePlay(dt);
   else {
+    if (G.state === 'menu') G.menuAnim += dt;
     if (G.state === 'dumateExec') updateDumateExec(dt);
     updateParticles(G, dt);
     G.shake = Math.max(0, G.shake - dt * 40);
