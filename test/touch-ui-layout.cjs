@@ -61,6 +61,15 @@ async function layout() {
   };
   const folded = () => page.evaluate(() => !document.getElementById('touch-ui').checkVisibility({ visibilityProperty: true }));
   ok('标题收起战斗按钮', await folded());
+  page.once('dialog', dialog => dialog.accept('  sea25  '));
+  await tapGame(630, 538);
+  ok('标题点种子只设置新局', await page.evaluate(() => G.state === 'menu' && G.pendingSeedStr === 'SEA25'));
+  page.once('dialog', dialog => dialog.dismiss());
+  await tapGame(630, 538);
+  eq('取消输入保留旧种子', await page.evaluate(() => G.pendingSeedStr), 'SEA25');
+  page.once('dialog', dialog => dialog.accept(''));
+  await tapGame(630, 538);
+  eq('留空确认取消种子局', await page.evaluate(() => G.pendingSeedStr), null);
   await tapGame(110, 46);
   ok('触摸旧邮局打开镇志', await page.evaluate(() => G.mail && G.mail.kind === 'story'));
   await tapGame(715, 470);
@@ -245,6 +254,31 @@ async function layout() {
     const label = width + '×' + height;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(250);
+    await page.locator('#btn-codex').tap();
+    await page.waitForFunction(() => G.unlockPanel);
+    const firstPage = await page.evaluate(() => {
+      const draw = ctx.fillText, lines = [];
+      ctx.fillText = t => lines.push({ t, font: ctx.font });
+      try { renderUnlockPanel(); } finally { ctx.fillText = draw; }
+      return compactCodex() && G.codexPage === 0 && lines.some(l =>
+        l.t === UNLOCK_DEFS[0].how && parseFloat(l.font) >= 19) && !lines.some(l => l.t.includes('隐藏Boss'));
+    });
+    ok(label + ' 图鉴首屏放大道具条件，角色和隐藏条目在下一页', firstPage);
+    await tapGame(785, 522);
+    ok(label + ' 图鉴点翻页仍暂停，不提前揭晓隐藏首领', await page.evaluate(() => {
+      const draw = ctx.fillText, lines = [];
+      ctx.fillText = t => lines.push(t);
+      try { renderUnlockPanel(); } finally { ctx.fillText = draw; }
+      // 每轮结尾都会普通通关一次。此后展示解锁条件，首领名字和描述仍保密。
+      const how = UNLOCK_DEFS.find(u => u.kind === 'boss').how;
+      return G.paused && G.unlockPanel && G.codexPage === 1 &&
+        lines.some(t => t.includes('???')) && !lines.some(t => /dumate|否认现实/.test(t)) &&
+        lines.includes(how) === (META.totals.wins > 0);
+    }));
+    await tapGame(785, 522);
+    ok(label + ' 图鉴点上一页保持暂停', await page.evaluate(() => G.codexPage === 0 && G.paused));
+    await tapGame(144, 522);
+    ok(label + ' 关闭局内图鉴恢复操作', await page.evaluate(() => !G.unlockPanel && !G.paused));
     const button = await box('#btn-pause');
     await page.touchscreen.tap(button.x + button.w / 2, button.y + button.h / 2);
     await page.waitForTimeout(200);
@@ -262,11 +296,28 @@ async function layout() {
       G.player.x = 405; G.player.y = 288; G.player.vx = G.player.vy = 0;
       G.stats.items = 0;
     });
+    ok(label + ' 当前印章只标记靠近的道具，隐藏重复确认提示', await page.evaluate(() => {
+      const lines = [], draw = ctx.fillText;
+      ctx.fillText = t => lines.push(t);
+      try { drawRoomPreview(roomPreview()); } finally { ctx.fillText = draw; }
+      return lines.filter(t => t === '当前').length === 1 && !lines.includes('靠近后确认') &&
+        lines.includes('拿取 魔鬼辣椒') && lines.includes('右 · 三重羽毛');
+    }));
     await tapGame(480, 130);
     ok(label + ' 仅点宝藏说明不拿取', await page.evaluate(() => G.stats.items === 0 && !!roomAction()));
     await tapGame(480, 194);
     ok(label + ' 确认键不被摇杆拦截，限选只入包一件', await page.evaluate(() =>
       G.stats.items === 1 && G.player.itemsTaken.includes('hot_pepper') && G.room.pedestals.every(o => o.taken)));
+    await page.locator('#btn-pause').tap();
+    await page.waitForTimeout(200);
+    await tapGame(480, 473);
+    ok(label + ' 点已持有邮票不会恢复战斗', await page.evaluate(() =>
+      G.paused && G.pauseItem === 0 && srLive.textContent.includes('魔鬼辣椒')));
+    await tapGame(480, 300);
+    ok(label + ' 点空白仅收起详情', await page.evaluate(() => G.paused && G.pauseItem === -1));
+    await tapGame(480, 473);
+    await tapGame(766, 485);
+    ok(label + ' 继续按钮解除暂停并清理详情', await page.evaluate(() => !G.paused && G.pauseItem === -1));
     await page.evaluate(() => {
       const shop = G.floor.rooms.find(r => r.kind === 'shop');
       enterRoom(shop, 'N'); G.enemies = []; shop.cleared = true;
@@ -333,6 +384,25 @@ async function layout() {
     await tapGame(480, 194);
     eq(label + ' 带安全区时可点中确认键', await page.evaluate(() => G.stats.items), 1);
   }
+  section('小屏邮包分页和主动道具');
+  await page.evaluate(() => {
+    G.player.itemsTaken = Array(11).fill('hot_pepper');
+    equipActive(G.player, ACTIVE_BY_ID.act_freeze);
+    G.player.active.charge = 4;
+    setPaused(true);
+  });
+  await page.waitForTimeout(200);
+  await tapGame(898, 475);
+  ok('第二页保留全局槽位，点到主动道具', await page.evaluate(() =>
+    G.paused && G.pausePage === 1 && pauseItemHit(516, 473).i === 11));
+  await tapGame(516, 473);
+  ok('查看主动道具不消耗充能', await page.evaluate(() =>
+    G.pauseItem === 11 && srLive.textContent.includes('寒冬之息') && G.player.active.charge === 4));
+  await tapGame(574, 473);
+  ok('详情可跨页回到首件', await page.evaluate(() => G.pauseItem === 0 && G.pausePage === 0 && G.paused));
+  await tapGame(65, 473);
+  ok('首件向前切换回末件', await page.evaluate(() => G.pauseItem === 11 && G.pausePage === 1 && G.paused));
+  await tapGame(766, 485);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await page.setViewportSize({ width: 812, height: 375 });
   await page.waitForTimeout(300);

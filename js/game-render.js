@@ -172,6 +172,7 @@ function render() {
   // pickups and shop wares all show name + effect when the player is near
   const tips = [];
   const preview = roomPreview();
+  if (!preview) stampTarget = null;
   if (!preview) for (const ped of room.pedestals) {
     if (ped.taken || !ped.def) continue;
     if (dist(ped.x, ped.y, p.x, p.y) < 150) {
@@ -234,7 +235,7 @@ function render() {
   // 最后一发命中后可能直接进入抉择，旧首领血条不能压在确认提示下。
   if (G.state !== 'dumateOffer') {
     renderHUD();
-    if (G.toast && !preview) renderToast();
+    if (G.toast && !G.paused && !preview) renderToast();
   }
   if (G.state === 'play' && !G.paused) {
     if (preview) drawRoomPreview(preview);
@@ -389,7 +390,7 @@ function roomPreview() {
     let cost = (o.price != null || needsConfirmation(o)) ? '靠近后确认' : '免费 · 碰撞获取';
     if (o.devilPrice) cost = devilDealLabel(p, o.devilPrice);
     if (o.price) cost = o.price + ' 金币';
-    if (def.active && p.active) cost = (o.price ? cost + ' · 舍弃 ' : '替换 ') + p.active.def.name;
+    if (def.active && p.active) cost = (o.price || o.devilPrice ? cost + ' · 舍弃 ' : '替换 ') + p.active.def.name;
     if (o.price > p.coins) cost += ' · 金币不足';
     else if (o.kind === 'heart' && p.hp >= p.maxHp) cost += ' · 已满血';
     else if (o.kind === 'battery' && (!p.active || p.active.charge >= p.active.def.cost)) cost += ' · 暂时用不上';
@@ -415,44 +416,88 @@ function roomActionHit(x, y) {
   return action && insideBox(x, y, roomActionBox(action));
 }
 
+let stampTarget = null, stampTime = 0;
+
+function drawPreviewStamp(x, y) {
+  const scale = 1 + 0.25 * Math.max(0, 1 - (performance.now() - stampTime) / 150);
+  Sketch.pose(ctx, x, y, -0.09);
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = ctx.fillStyle = '#943c29';
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(-22, -12, 44, 24);
+  ctx.font = 'bold 14px ' + UI_SANS;
+  ctx.textAlign = 'center';
+  ctx.fillText('当前', 0, 1, 39);
+  ctx.restore();
+}
+
 function drawRoomPreview(view) {
   const action = roomAction();
   // 从北门进入时把说明放到道具下方，窄屏留出左摇杆和右侧道具键。
   const shopBelow = view.shop && (action || G.player.y < 248);
   const below = !view.shop && !action && G.player.y < 200;
   const compact = (below || shopBelow) && IS_TOUCH;
-  const y = shopBelow ? 262 : below ? (G.room.trapdoorHard ? 411 : 340) : 50;
+  const y = shopBelow ? 262 : below ? (G.room.trapdoorHard ? 411 : 340) : 40;
   const space = compact && G.previewSpace;
   const limit = space ? Math.max(180, space.right - space.left) : W;
   const width = Math.min(limit, view.cards.length === 2 ? (compact ? 470 : 628) : 390);
   const x = space ? clamp((W - width) / 2, space.left, space.right - width) : (W - width) / 2;
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  Tidebook.panel(ctx, x, y, width, 108);
-  ctx.font = 'bold 15px ' + UI_SANS; ctx.fillStyle = '#f5ce7f';
-  ctx.fillText(view.title, x + width / 2, y + 16, width - 14);
+  Tidebook.panel(ctx, x, y, width, 120);
+  ctx.font = 'bold 17px ' + UI_SANS; ctx.fillStyle = '#ffdd94';
+  ctx.fillText(view.title, x + width / 2, y + 21, width - 20);
   const cw = width / view.cards.length;
+  const current = action && action.target;
+  if (stampTarget !== current) {
+    stampTarget = current;
+    stampTime = performance.now();
+  }
   view.cards.forEach((card, i) => {
-    const cx = x + (i + 0.5) * cw;
-    if (i) { ctx.fillStyle = '#71522f'; ctx.fillRect(x + cw, y + 32, 2, 65); }
-    const hot = action && action.target === card.target;
-    if (hot) { ctx.fillStyle = 'rgba(219,171,77,0.16)'; ctx.fillRect(cx - cw / 2 + 4, y + 30, cw - 8, 74); }
-    ctx.fillStyle = hot ? '#ffdb78' : '#fff2cf';
-    ctx.font = 'bold 16px ' + UI_SERIF;
-    const side = view.cards.length === 2 && card.target.def ? (i ? '右 · ' : '左 · ') : '';
-    ctx.fillText(side + card.name, cx, y + 43, cw - 14);
-    ctx.font = '14px ' + UI_SANS; ctx.fillStyle = '#f0ddba';
-    ctx.fillText(card.desc, cx, y + 68, cw - 14);
-    ctx.fillStyle = /不足|已满|用不上/.test(card.cost) ? '#ff9e87' : '#badd9c';
-    ctx.fillText(card.cost, cx, y + 92, cw - 14);
+    const left = x + i * cw + 9, w = cw - 18, hot = current === card.target;
+    const item = card.target.def;
+    const showCost = card.cost !== '靠近后确认' || !action;
+    ctx.font = '15px ' + UI_SANS;
+    const descW = ctx.measureText(card.desc).width;
+    // 说明较长时让印章和图标都靠上，给下方正文留出完整一行。
+    const iconW = item ? 68 : 10;
+    const narrow = cw < 260 || (item && descW > (w - iconW - 9) * 1.3);
+    const inset = narrow && item ? 39 : iconW;
+    const tx = left + inset, bodyX = narrow ? left + 8 : tx;
+    const bodyW = left + w - 9 - bodyX;
+    const stampTop = showCost || narrow || descW > bodyW - 54;
+    ctx.fillStyle = hot ? '#fae6b9' : '#244451';
+    ctx.fillRect(left, y + 37, w, 74);
+    if (hot) {
+      ctx.strokeStyle = '#e0af5c'; ctx.lineWidth = 2;
+      ctx.strokeRect(left, y + 37, w, 74);
+      drawPreviewStamp(left + w - 34, y + (stampTop ? 53 : 73));
+    }
+    // 北门和商店的下方预览可用空间较窄，图标只占标题行，正文使用整行。
+    if (item) {
+      Sketch.pose(ctx, left + (narrow ? 20 : 36), y + (narrow ? 52 : 74));
+      const scale = narrow ? 0.72 : 1.22;
+      ctx.scale(scale, scale);
+      drawItemIcon(ctx, 0, 0, item);
+      ctx.restore();
+    }
+    const side = view.cards.length === 2 && item ? (i ? '右 · ' : '左 · ') : '';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = hot ? '#17323d' : '#fff0cd';
+    ctx.font = (narrow ? 'bold 16px ' : 'bold 19px ') + UI_SERIF;
+    ctx.fillText(side + card.name, tx, y + (showCost ? 52 : 59), w - inset - (hot ? 66 : 8));
+    ctx.font = '15px ' + UI_SANS;
+    ctx.fillStyle = hot ? '#264247' : '#e1ece7';
+    ctx.fillText(card.desc, bodyX, y + (showCost ? 76 : 89), bodyW - (hot && !stampTop ? 54 : 0));
+    if (showCost) {
+      const denied = /不足|已满|用不上/.test(card.cost);
+      ctx.fillStyle = denied ? (hot ? '#992e20' : '#ffad93') : (hot ? '#235e46' : '#c2e6aa');
+      ctx.font = 'bold 14px ' + UI_SANS;
+      ctx.fillText(card.cost, bodyX, y + 99, bodyW);
+    }
   });
   if (action) {
-    const b = roomActionBox(action);
-    ctx.fillStyle = G.hover.kind === 'action' ? '#fff3be' : '#f3d48f';
-    ctx.strokeStyle = '#402d1c'; ctx.lineWidth = 3;
-    ctx.fillRect(b.x, b.y, b.w, b.h); ctx.strokeRect(b.x, b.y, b.w, b.h);
-    ctx.fillStyle = '#312315'; ctx.font = 'bold 17px ' + UI_SANS;
-    ctx.fillText((IS_TOUCH ? '确认 · ' : 'Enter · ') + action.label, W / 2, b.y + b.h / 2, b.w - 16);
+    drawDeliveryButton(roomActionBox(action), 'action', 'Enter', action.label, '', true);
   }
   ctx.restore();
 }

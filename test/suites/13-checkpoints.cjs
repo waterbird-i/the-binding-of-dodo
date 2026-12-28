@@ -53,6 +53,34 @@ module.exports = async ({ context }) => {
     await page.keyboard.press('m');
     ok('暂停返回标题，显示可继续角色和楼层', await page.evaluate(() =>
       G.state === 'menu' && G.continueInfo.charId === 'dodo' && G.continueInfo.floor === 1));
+    const seedBox = await page.evaluate(() => {
+      const b = canvas.getBoundingClientRect();
+      return [b.left + b.width * 505 / W, b.top + b.height * 540 / H];
+    });
+    page.once('dialog', dialog => dialog.accept('  dodo00002  '));
+    await page.mouse.click(...seedBox);
+    await frames(page);
+    ok('有续局时点种子，只设置新局并同时显示两边资格', await page.evaluate(slot => {
+      const labels = [], draw = ctx.fillText;
+      ctx.fillText = t => labels.push(t);
+      try { renderMenu(); } finally { ctx.fillText = draw; }
+      return G.pendingSeedStr === 'DODO00002' && labels.includes('种子 DODO00002') &&
+        labels.includes('可解锁 · 续局不上榜') && labels.includes('种子局不解锁、不上榜') &&
+        srLive.textContent.includes('DODO00002') && localStorage.getItem(RUN_KEY) === slot;
+    }, initial.slot));
+    page.once('dialog', dialog => dialog.accept('mmmmmmmmmmmmmmmmextra'));
+    await page.keyboard.press('s');
+    ok('S 输入长种子截到 16 位，文字在新开按钮内', await page.evaluate(() => {
+      const b = deliveryBox(startButton()), draw = ctx.fillText;
+      let fits = false;
+      ctx.fillText = (t, x, y, limit) => {
+        if (t !== '种子 MMMMMMMMMMMMMMMM') return;
+        const half = Math.min(ctx.measureText(t).width, limit) / 2;
+        fits = x - half >= b.x && x + half <= b.x + b.w && y > b.y && y < b.y + b.h;
+      };
+      try { renderMenu(); } finally { ctx.fillText = draw; }
+      return fits;
+    }));
     await page.keyboard.press('Enter');
     ok('新开先确认', await page.evaluate(() => G.confirmReplace && G.state === 'menu'));
     await page.keyboard.press('Escape');

@@ -22,9 +22,8 @@ function menuCharPos(i) {
   };
 }
 
-// tap target of the menu's codex line ("按 I 或点这里打开解锁图鉴")
 function menuCodexHit(cx, cy) {
-  return !G.unlockPanel && Math.abs(cx - W / 2) < 220 && cy > 524 && cy < 552;
+  return !G.unlockPanel && insideBox(cx, cy, MENU_CODEX_BOX);
 }
 
 // ---------------- difficulty chip ----------------
@@ -108,68 +107,100 @@ function unlockArtFn(u) {
   };
 }
 
-function renderUnlockPanel() {
-  // 11 entries over 6 rows already fills a 576px sheet, so this one screen draws
-  // at 1:1: at UIK > 1 the row text would push into its neighbours. Legibility on
-  // a phone is traded for keeping the whole list on one page.
-  const keepK = UIK;
-  UIK = 1;
-  ctx.save();
-  ctx.fillStyle = 'rgba(16,32,43,0.95)';
-  ctx.fillRect(0, 0, W, H);
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 32px ' + UI_SERIF;
-  ctx.fillStyle = '#e8dcc0';
-  ctx.fillText('解锁图鉴', W / 2, 54);
-  const done = UNLOCK_DEFS.filter(u => metaHas(u.id)).length;
-  ctx.font = '14px ' + UI_SANS;
-  ctx.fillStyle = 'rgba(200,186,158,0.7)';
-  ctx.fillText('已收录 ' + done + ' / ' + UNLOCK_DEFS.length
-    + '　·　达成条件的瞬间立即获得道具，之后的投递中可再次寻获', W / 2, 82);
+const CODEX_CLOSE = { x: 40, y: 490, w: 204, h: 64 };
+const CODEX_TURN = { x: 674, y: 490, w: 246, h: 64 };
+const CODEX_PER_PAGE = 6;
 
-  // 行高随条目数收缩：加入 dumate 后共 11 条（6 行）也要塞进一屏
-  const colW = 440, x0 = (W - colW * 2 - 20) / 2, y0 = 100;
-  const rowH = Math.min(88, Math.floor((H - y0 - 36) / Math.ceil(UNLOCK_DEFS.length / 2)));
-  const fs = Math.min(56, rowH - 22);   // 图标框边长
-  UNLOCK_DEFS.forEach((u, i) => {
-    const x = x0 + (i % 2) * (colW + 20), y = y0 + Math.floor(i / 2) * rowH;
+function compactCodex() {
+  return UIK > 1.1;
+}
+
+function codexHit(x, y) {
+  if (!compactCodex() || insideBox(x, y, CODEX_CLOSE)) return 'close';
+  if (insideBox(x, y, CODEX_TURN)) return G.codexPage ? 'prev' : 'next';
+  return null;
+}
+
+function renderUnlockPanel() {
+  const compact = compactCodex();
+  const first = compact ? G.codexPage * CODEX_PER_PAGE : 0;
+  const entries = compact ? UNLOCK_DEFS.slice(first, first + CODEX_PER_PAGE) : UNLOCK_DEFS;
+  const done = UNLOCK_DEFS.filter(u => metaHas(u.id)).length;
+  ctx.save();
+  ctx.fillStyle = 'rgba(16,32,43,0.97)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = compact ? 'left' : 'center';
+  ctx.font = 'bold 30px ' + UI_SERIF;
+  ctx.fillStyle = '#ffebc4';
+  ctx.fillText('解锁图鉴', compact ? 42 : W / 2, 54);
+  const progress = '已收录 ' + done + ' / ' + UNLOCK_DEFS.length;
+  if (compact) {
+    ctx.font = '17px ' + UI_SANS;
+    ctx.fillStyle = '#c5dcd8';
+    ctx.fillText(first ? '角色与其他' : '道具', 232, 52);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#ffda8e';
+    ctx.fillText(progress, W - 44, 52);
+    ctx.fillStyle = '#dbcfaa55'; ctx.fillRect(42, 80, W - 84, 1);
+  } else {
+    ctx.font = '14px ' + UI_SANS;
+    ctx.fillStyle = '#d0cdc0';
+    ctx.fillText(progress + '　·　达成条件的瞬间立即获得道具，之后的投递中可再次寻获', W / 2, 82);
+  }
+
+  const colW = 440, rowH = compact ? 116 : 73;
+  const fs = compact ? 59 : 51;
+  entries.forEach((u, i) => {
+    const x = 30 + (i % 2) * (colW + 20), y = (compact ? 91 : 100) + Math.floor(i / 2) * rowH;
     const has = metaHas(u.id);
-    Tidebook.panel(ctx,x,y,colW,rowH-10);
-    ctx.lineWidth=1.5;
-    ctx.strokeStyle = has ? '#f3c160' : '#758c8e';
-    ctx.strokeRect(x + 12, y + Math.round((rowH - 10 - fs) / 2), fs, fs);
-    drawUnlockArt(unlockArtFn(u), x + 12 + fs / 2, y + Math.round((rowH - 10) / 2), has);
-    const tx = x + 24 + fs;
-    const y1 = y + Math.round(rowH * 0.27), y2 = y + Math.round(rowH * 0.51), y3 = y + Math.round(rowH * 0.73);
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 16px ' + UI_SERIF;
-    ctx.fillStyle = has ? '#f4d03f' : '#c2d0cc';
     const secret = u.kind === 'boss' && !has;
-    ctx.fillText((secret ? '???' : u.label) + (u.kind === 'char' ? '（角色）' : u.kind === 'boss' ? '（隐藏Boss）' : ''), tx, y1);
-    ctx.font = '12px ' + UI_SANS;
-    ctx.fillStyle = has ? 'rgba(216,204,176,0.9)' : '#a5b9bf';
+    // 小屏第二页的末项独占一行，通关后也能完整显示较长的条件。
+    const width = compact && u.kind === 'boss' ? W - 60 : colW;
+    if (compact) {
+      ctx.fillStyle = i % 2 ? '#193644' : '#172f3a';
+      ctx.fillRect(x, y, width, rowH - 2);
+      ctx.fillStyle = '#e7d5ab50';
+      ctx.fillRect(x, y + rowH - 2, width, 1);
+    } else Tidebook.panel(ctx, x, y, width, rowH - 10);
+    const cy = y + (rowH - (compact ? 0 : 10)) / 2;
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = has ? '#f3c160' : '#758c8e';
+    ctx.strokeRect(x + 12, cy - fs / 2, fs, fs);
+    drawUnlockArt(unlockArtFn(u), x + 12 + fs / 2, cy, has);
+    const tx = x + 24 + fs, textW = x + width - 13 - tx;
+    const titleY = y + (compact ? 34 : 20);
+    ctx.textAlign = 'left';
+    ctx.font = (compact ? 'bold 20px ' : 'bold 16px ') + UI_SERIF;
+    ctx.fillStyle = has ? '#ffcf68' : '#f2e5cb';
+    const kind = u.kind === 'char' ? '（角色）' : u.kind === 'boss' ? '（隐藏Boss）' : '';
+    ctx.fillText((secret ? '???' : u.label) + kind, tx, titleY, textW - 78);
+    ctx.font = (compact ? '16px ' : '12px ') + UI_SANS;
+    ctx.fillStyle = '#c4d9da';
     const info = u.kind === 'item' ? (ITEM_BY_ID[u.id] || {}).desc
       : u.kind === 'char' ? (CHAR_DEFS.find(ch => ch.unlock === u.id) || {}).desc
         : u.desc;
-    ctx.fillText(secret ? '一封尚未拆开的信' : (info || ''), tx, y2);
-    ctx.fillStyle = has ? 'rgba(160,200,130,0.9)' : '#d1bd97';
-    // 隐藏 Boss 的解锁条件在首次通关前保密——「每位 dodo / MEGA dodo」直接剧透终局
-    const how = u.kind === 'boss' && !has && META.totals.wins < 1 ? '???' : u.how;
-    ctx.fillText((has ? '已解锁　·　' : '解锁条件　') + how, tx, y3);
+    ctx.fillText(secret ? '一封尚未拆开的信' : (info || ''), tx, y + (compact ? 65 : 37), textW);
+    ctx.fillStyle = has ? '#afdca1' : '#ffd28c';
+    const how = secret && META.totals.wins < 1 ? '???' : u.how;
+    ctx.fillText((compact ? '' : has ? '已解锁　·　' : '解锁条件　') + how, tx, y + (compact ? 96 : 53), textW);
     ctx.textAlign = 'right';
-    ctx.font = 'bold 12px ' + UI_SANS;
-    ctx.fillStyle = has ? '#c9a437' : '#a1b2b2';
-    ctx.fillText(has ? '已解锁' : '未解锁', x + colW - 12, y1);
-    ctx.textAlign = 'left';
+    ctx.font = (compact ? 'bold 14px ' : 'bold 12px ') + UI_SANS;
+    ctx.fillStyle = has ? '#efc872' : '#b6cccd';
+    ctx.fillText(has ? '已解锁' : '未解锁', x + width - 12, titleY);
   });
-
   ctx.textAlign = 'center';
-  ctx.font = 'bold 17px ' + UI_SERIF;
   ctx.fillStyle = '#efe6d2';
-  ctx.fillText(IS_TOUCH ? '点击屏幕关闭'
-    : '按 I 或 Esc 关闭　·　点击屏幕也可关闭', W / 2, H - 24);
+  if (compact) {
+    ctx.font = '15px ' + UI_SANS;
+    ctx.fillText('达成条件时立即获得道具，后续投递中也能再次寻获。', W / 2, 469, 840);
+    drawMailButton(CODEX_CLOSE, '关闭图鉴', 'close');
+    drawMailButton(CODEX_TURN, first ? '← 上一页' : '下一页 →', first ? 'prev' : 'next', true);
+    ctx.font = 'bold 18px ' + UI_SERIF;
+    ctx.fillText((G.codexPage + 1) + '　/　2', W / 2, 530);
+  } else {
+    ctx.font = 'bold 17px ' + UI_SERIF;
+    ctx.fillText(IS_TOUCH ? '点击屏幕关闭' : '按 I 或 Esc 关闭　·　点击屏幕也可关闭', W / 2, H - 24);
+  }
   ctx.restore();
-  UIK = keepK;
 }
 
 // ---------------- mid-run unlock popup ----------------

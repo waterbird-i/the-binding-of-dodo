@@ -81,11 +81,20 @@ module.exports = async ({ page }) => {
   eq('标题界面：角色环可悬停', hoverChar, 'char');
 
   const hoverCodex = await page.evaluate(() => {
-    G.hoverPos = { x: W / 2, y: 538 };
+    G.hoverPos = { x: 280, y: 538 };
     refreshHover();
     return G.hover.kind;
   });
   eq('标题界面：图鉴提示行可悬停', hoverCodex, 'codex');
+
+  eq('标题下方种子入口与图鉴分开', await page.evaluate(() => hoverRegion(500, 538).kind), 'seed');
+  const menuChar = await page.evaluate(() => G.charIdx);
+  await page.keyboard.press('i');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('s');
+  ok('桌面图鉴拦截选人和种子键，保持单页', await page.evaluate(idx =>
+    G.unlockPanel && !compactCodex() && G.charIdx === idx && !G.pendingSeedStr, menuChar));
+  await page.keyboard.press('Escape');
 
   // ------------------------------------------------------------- post FX
   section('后期特效的绘制顺序');
@@ -358,7 +367,34 @@ module.exports = async ({ page }) => {
     return G.hover.kind;
   });
   eq('暂停面板的文档链接可悬停（且 play 状态不再吞掉面板命中）', docHit, 'doc');
-  await page.evaluate(() => { setPaused(false); });
+  const bag = await page.evaluate(() => {
+    G.player.itemsTaken.push(ITEM_DEFS[0].id);
+    const g = pauseItemGrid(), slot = pauseSlot(g, 1);
+    const b = canvas.getBoundingClientRect();
+    return { x: b.x + slot.x * b.width / W, y: b.y + slot.y * b.height / H, time: G.stats.time };
+  });
+  await page.mouse.move(bag.x, bag.y);
+  ok('真实悬停命中第二件同名道具', await page.evaluate(() => G.hover.kind === 'item' && G.hover.idx === 1));
+  await page.mouse.click(bag.x, bag.y);
+  await frames(page, 3);
+  const pinned = await page.evaluate(() => {
+    const lines = [], draw = ctx.fillText;
+    ctx.fillText = t => lines.push(t);
+    try { renderPauseBag(); } finally { ctx.fillText = draw; }
+    return G.paused && G.pauseItem === 1 && lines.includes(ITEM_DEFS[0].desc) &&
+      !lines.includes('碰撞获取') && srLive.textContent.includes(ITEM_DEFS[0].name);
+  });
+  ok('点击固定已持有道具，展示效果并播报，无碰撞拾取提示', pinned);
+  await page.keyboard.press('ArrowLeft');
+  await frames(page);
+  ok('左右键切换槽位且战斗和计时都暂停', await page.evaluate(t =>
+    G.pauseItem === 0 && G.paused && G.stats.time === t && !fireStack.length, bag.time));
+  await page.mouse.click(bag.x, bag.y - 120);
+  ok('首次点空白仅收起详情', await page.evaluate(() => G.paused && G.pauseItem === -1));
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('p');
+  ok('查看中按 P 可直接继续，清除选中状态', await page.evaluate(() => !G.paused && G.pauseItem === -1));
+  await page.evaluate(() => { G.player.itemsTaken.pop(); });
 
   // ------------------------------------------------------------- misc UI
   section('触控按钮状态与无障碍');

@@ -4,30 +4,75 @@ const START_BOX = { x: W / 2 - 170, y: 418, w: 340, h: 55 };
 const RESTART_BOX = { x: W / 2 - 295, y: 453, w: 277, h: 58 };
 const TITLE_BOX = { x: W / 2 + 18, y: 453, w: 277, h: 58 };
 const ENDING_BOX = { x: W / 2 - 130, y: 163, w: 260, h: 44 };
+const MENU_CODEX_BOX = { x: IS_TOUCH ? 208 : 166, y: 511, w: IS_TOUCH ? 280 : 238, h: 55 };
+const MENU_SEED_BOX = { x: IS_TOUCH ? 506 : 416, y: 511, w: IS_TOUCH ? 246 : 182, h: 55 };
+
+// 在既有按钮绘制上加键帽、信封和第二行信息，点击区域仍取同一个矩形。
+function drawDeliveryButton(b, kind, key, label, detail, gold) {
+  drawMailButton(b, '', kind, gold);
+  ctx.save();
+  const y = b.y + b.h / 2;
+  const light = gold || G.hover.kind === kind;
+  ctx.fillStyle = ctx.strokeStyle = light ? '#302533' : '#ffedcd';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  const keyW = !IS_TOUCH && key ? (key === 'Enter' ? 64 : 31) : 0;
+  const sealW = gold ? 43 : 0;
+  const maxW = b.w - 32 - keyW - sealW;
+  ctx.font = 'bold 20px ' + UI_SERIF;
+  const titleW = ctx.measureText(label).width;
+  ctx.font = 'bold 15px ' + UI_SANS;
+  // 较长种子独占下行，避免压到左侧键帽或超出右边界。
+  const detailW = detail ? ctx.measureText(detail).width : 0;
+  const wide = detailW > maxW;
+  const iconY = wide ? y - 12 : y;
+  const textW = Math.min(maxW, wide ? titleW : Math.max(titleW, detailW));
+  const cx = b.x + (b.w + keyW - sealW) / 2;
+  if (keyW) {
+    const x = cx - textW / 2 - keyW;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x - 3, iconY - 13, keyW - 8, 26);
+    ctx.font = 'bold 15px ' + UI_SERIF;
+    ctx.fillText(key, x + keyW / 2 - 7, iconY + 1, keyW - 13);
+  }
+  if (gold) {
+    Sketch.pose(ctx, cx + textW / 2 + 26, iconY, -0.11);
+    Sketch.path(ctx, 'M-14 -9L14 -10L15 10L-14 10ZM-14 -9L0 2L14 -10M-14 10L-4 -1M15 10L5 -1', null, 2, '#913e2a');
+    ctx.restore();
+  }
+  ctx.font = 'bold 20px ' + UI_SERIF;
+  ctx.fillText(label, cx, detail ? y - 11 : y + 1, maxW);
+  if (detail) {
+    ctx.font = 'bold 15px ' + UI_SANS;
+    ctx.fillText(detail, wide ? b.x + b.w / 2 : cx, y + 15, wide ? b.w - 26 : maxW);
+  }
+  ctx.restore();
+}
+
+function deliveryBox(b) {
+  return { x: b.x, y: 405, w: b.w, h: 70 };
+}
+
 function renderMenu() {
   Tidebook.frontispiece(ctx);
 
   drawMailButton(POST_BOX, IS_TOUCH ? '旧邮局' : 'O · 旧邮局', 'post');
 
-  // difficulty chip, top-right: ↑↓ on desktop, a tap on touch (see menuDiffHit)
   const dr = MENU_DIFF_RECT;
+  Tidebook.panel(ctx, dr.x, dr.y, dr.w, dr.h);
   ctx.save();
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(dr.x, dr.y, dr.w, dr.h, 9);
-  else ctx.rect(dr.x, dr.y, dr.w, dr.h);
-  const diffHot = G.hover.kind === 'diff';
-  ctx.fillStyle = diffHot ? '#13303b' : '#152e3be0';
-  ctx.fill();
-  ctx.strokeStyle = diffHot ? 'rgba(244,208,63,0.8)' : 'rgba(200,170,120,0.35)';
-  ctx.lineWidth = diffHot ? 2.5 : 1.5;
-  ctx.stroke();
   ctx.textAlign = 'center';
-  ctx.fillStyle = DIFF_KEY === 'hard' ? '#e8452f' : (DIFF_KEY === 'easy' ? '#7fd8a8' : '#f4d03f');
-  ctx.font = 'bold 17px ' + UI_SANS;
-  ctx.fillText('难度 · ' + diffDef().label, dr.x + dr.w / 2, dr.y + 23);
-  ctx.font = '12px ' + UI_SANS;
-  ctx.fillStyle = 'rgba(240,224,190,0.85)';
-  ctx.fillText((IS_TOUCH ? '点击切换' : '↑↓ 切换') + '　' + diffDef().desc, dr.x + dr.w / 2, dr.y + 45, dr.w - 14);
+  if (G.hover.kind === 'diff') {
+    ctx.strokeStyle = '#f4d03f';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(dr.x, dr.y, dr.w, dr.h);
+  }
+  ctx.fillStyle = DIFF_KEY === 'hard' ? '#ff9378' : (DIFF_KEY === 'easy' ? '#91e5bd' : '#ffdc8e');
+  ctx.font = 'bold 17px ' + UI_SERIF;
+  ctx.fillText('新局难度 · ' + diffDef().label, dr.x + dr.w / 2, dr.y + 24);
+  ctx.font = '13px ' + UI_SANS;
+  ctx.fillStyle = '#f1dfbe';
+  ctx.fillText((IS_TOUCH ? '点击切换' : '↑↓ 切换') + '　' + diffDef().desc, dr.x + dr.w / 2, dr.y + 45, dr.w - 20);
   ctx.restore();
 
   // character ring, Isaac style: the picked dodo stands front and center,
@@ -68,6 +113,17 @@ function renderMenu() {
       brow: locked ? null : prev.brow,
     });
     ctx.restore();
+    if (locked) {
+      Sketch.pose(ctx, pos.x + 41 * pos.scale, pos.y + 20 * pos.scale, -0.11);
+      const r = 9 + 5 * pos.scale;
+      Sketch.dot(ctx, 0, 1.5, r + 1, r + 1, '#422931');
+      Sketch.dot(ctx, 0, 0, r, r, '#ffe8b9');
+      Sketch.dot(ctx, 0, 0, r - 1.5, r - 1.5, '#993e2b');
+      Sketch.path(ctx, 'M-3.5 0V-3a3.5 3.5 0 0 1 7 0V0', null, 2.3, '#ffebbf');
+      Sketch.path(ctx, 'M-5 -1H5V6H-5Z', '#ffebbf');
+      Sketch.path(ctx, 'M0 1V4', null, 1.8, '#993e2b');
+      ctx.restore();
+    }
   }
 
   const sel = CHAR_DEFS[G.charIdx];
@@ -75,40 +131,94 @@ function renderMenu() {
   const pen = HANDWRITING[G.charIdx];
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = 'bold 18px ' + UI_SERIF;
-  ctx.fillStyle = locked ? '#bcaa91' : '#f4d03f';
-  ctx.fillText(sel.name + '　·　' + sel.desc, W / 2, 359, 740);
-  ctx.font = pen[2] + '18px ' + UI_SERIF; ctx.fillStyle = pen[1];
-  ctx.fillText('“' + pen[0] + '”', W / 2, 391, 690);
-  const how = locked && UNLOCK_DEFS.find(u => u.id === sel.unlock).how;
-  const b = startButton();
-  if (G.continueInfo) {
-    const s = G.continueInfo;
-    drawMailButton(CONTINUE_BOX, (IS_TOUCH ? '' : 'C · ') + '继续投递　' + CHAR_BY_ID[s.charId].name
-      + ' · 第 ' + s.floor + ' 层', 'continue', true);
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 20px ' + UI_SERIF;
+  ctx.fillStyle = locked ? '#f0c9a8' : '#ffe09c';
+  const role = sel.name + '　·　' + sel.desc;
+  ctx.fillText(role, W / 2, 355, 710);
+  const edge = Math.min(ctx.measureText(role).width / 2, 355) + 14;
+  for (const side of [-1, 1]) {
+    Sketch.pose(ctx, W / 2 + side * edge, 355);
+    ctx.scale(side, 1);
+    Sketch.path(ctx, 'M0 0L5 -4L10 0L5 4ZM10 0Q55 1 88 0', null, 1.4, '#d4b586');
+    ctx.restore();
   }
-  const startLabel = locked ? '未解锁 · ' + how : (IS_TOUCH ? '开始投递' : 'Enter · 开始投递');
-  drawMailButton(b, locked && G.continueInfo ? ['未解锁', how] : startLabel, 'start', !locked && !G.continueInfo);
-  if (G.menuDeny > 0 && locked) {
-    ctx.strokeStyle = '#e8452f'; ctx.lineWidth = 3;
-    ctx.strokeRect(b.x, b.y, b.w, b.h);
-  }
-  ctx.font = '15px ' + UI_SANS;
-  ctx.fillStyle = '#cfbfa6';
-  if (G.saveWarning) ctx.fillText(G.saveWarning, W / 2, 505, 850);
-  else if (G.continueInfo) ctx.fillText(G.continueInfo.tainted
-    ? '种子或开发者局 · 继续投递不解锁、不上榜' : '继续投递保留解锁资格，续局不上榜', W / 2, 505, 850);
-  else ctx.fillText(IS_TOUCH
-    ? '点角色切换　左摇杆移动　右侧四向射击　点小地图查看全图'
-    : '← → 选人　WASD 移动　方向键射击　E 炸弹　空格 道具　Tab 全图　V 切换动作'
-      + (G.pendingSeedStr ? '　种子 ' + G.pendingSeedStr : '　S 种子'), W / 2, 505, 900);
-  const doneN = UNLOCK_DEFS.filter(u => metaHas(u.id)).length;
-  ctx.font = '16px ' + UI_SANS;
-  ctx.fillStyle = G.hover.kind === 'codex' ? '#fff2c6' : '#c4ac86';
-  ctx.fillText((IS_TOUCH ? '点这里打开解锁图鉴' : '按 I 或点这里打开解锁图鉴') + '　·　已解锁 ' + doneN + ' / ' + UNLOCK_DEFS.length, W / 2, 540);
-  ctx.restore();
+  ctx.font = pen[2] + '17px ' + UI_SERIF;
+  ctx.fillStyle = pen[1];
+  ctx.fillText(locked && G.pendingSeedStr ? '新局种子 ' + G.pendingSeedStr : '“' + pen[0] + '”', W / 2, 385, 690);
 
-  // the codex overlay is drawn by render() instead, above the grain pass
+  const b = deliveryBox(startButton());
+  const s = G.continueInfo;
+  if (s) {
+    drawDeliveryButton(deliveryBox(CONTINUE_BOX), 'continue', 'C', '继续投递',
+      CHAR_BY_ID[s.charId].name + ' · 第 ' + s.floor + ' 层', true);
+  }
+  if (locked) {
+    drawMailButton(b, ['未解锁', UNLOCK_DEFS.find(u => u.id === sel.unlock).how], 'start');
+    if (G.menuDeny > 0) {
+      ctx.strokeStyle = '#e8452f'; ctx.lineWidth = 3;
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+    }
+  } else {
+    drawDeliveryButton(b, 'start', 'Enter', s ? '新开一局' : '开始投递',
+      G.pendingSeedStr ? '种子 ' + G.pendingSeedStr : '', !s);
+  }
+
+  ctx.font = '15px ' + UI_SANS;
+  ctx.fillStyle = '#e4daca';
+  if (G.saveWarning) {
+    ctx.fillStyle = '#ffb499';
+    ctx.fillText(G.saveWarning, W / 2, 496, 850);
+  } else if (s || G.pendingSeedStr || G.dev) {
+    if (s) ctx.fillText(continueLabel(), CONTINUE_BOX.x + CONTINUE_BOX.w / 2, 496, CONTINUE_BOX.w - 12);
+    ctx.fillStyle = '#f6d290';
+    const note = G.dev ? '开发者局不解锁、不上榜' : G.pendingSeedStr ? '种子局不解锁、不上榜' : locked ? '' : '新开需确认覆盖';
+    ctx.fillText(note, b.x + b.w / 2, 496, b.w - 8);
+  } else if (IS_TOUCH) {
+    ctx.fillText('点角色切换　左摇杆移动　右侧四向射击　点小地图看全图', W / 2, 496, 820);
+  } else {
+    const hints = [['← →', '选人'], ['WASD', '移动'], ['↑ ↓ ← →', '射击'], ['E', '炸弹'], ['空格', '道具'], ['Tab', '全图']];
+    hints.forEach(([key, hint], i) => {
+      const x = [208, 323, 459, 543, 638, 744][i];
+      ctx.textAlign = 'right'; ctx.fillStyle = '#f9d893';
+      ctx.font = 'bold 15px ' + UI_SERIF;
+      ctx.fillText(key, x + 9, 496, 78);
+      ctx.textAlign = 'left'; ctx.fillStyle = '#e4daca';
+      ctx.font = '15px ' + UI_SANS;
+      ctx.fillText(hint, x + 17, 496);
+    });
+  }
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#d6c29560';
+  ctx.fillRect(151, 514, 658, 1);
+  const done = UNLOCK_DEFS.filter(u => metaHas(u.id)).length;
+  const links = [[MENU_CODEX_BOX, 'codex', 'I', '解锁图鉴  ' + done + ' / ' + UNLOCK_DEFS.length],
+    [MENU_SEED_BOX, 'seed', 'S', G.pendingSeedStr ? '更改种子' : '设置种子']];
+  for (const [rect, kind, key, label] of links) {
+    const hot = G.hover.kind === kind;
+    if (hot) {
+      ctx.fillStyle = '#ffdc8724';
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    }
+    ctx.font = 'bold 17px ' + UI_SANS;
+    ctx.fillStyle = hot ? '#ffe293' : '#f0e5c9';
+    const cx = rect.x + rect.w / 2;
+    if (!IS_TOUCH) {
+      const x = cx - ctx.measureText(label).width / 2 - 6;
+      ctx.strokeStyle = '#e6ca8c'; ctx.lineWidth = 1.4;
+      ctx.strokeRect(x - 12, 527, 24, 24);
+      ctx.fillText(key, x, 540);
+      ctx.fillStyle = '#d6c29560'; ctx.fillRect(rect.x + rect.w + 6, 523, 1, 31);
+      ctx.fillStyle = hot ? '#ffe293' : '#f0e5c9';
+    }
+    ctx.fillText(label, cx + (IS_TOUCH ? 0 : 18), 540, rect.w - (IS_TOUCH ? 14 : 42));
+  }
+  if (!IS_TOUCH) {
+    ctx.font = '15px ' + UI_SANS;
+    ctx.fillStyle = '#bfcecb';
+    ctx.fillText('局内按 V 换步态', 729, 540);
+  }
+  ctx.restore();
 }
 
 function fmtTime(sec) {
@@ -281,42 +391,138 @@ const PAUSE_DOC_RECT = { x: W / 2 - 200, y: H - 36, w: 400, h: 32 };
 // fixes a quiet bug: the old version mapped the pointer with a plain rect scale,
 // which is wrong in fake-landscape mode where the canvas is rotated 90°.
 function pauseDocLinkHitXY(cx, cy) {
-  const r = PAUSE_DOC_RECT;
+  const r = G.pauseItem >= 0 ? BAG_DOC : PAUSE_DOC_RECT;
   return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
 }
-function pauseDocLinkHit(e) {
-  const pos = canvasXY(e);
-  return pauseDocLinkHitXY(pos.x, pos.y);
+const BAG_PREV = { x: 28, y: 442, w: 70, h: 66 };
+const BAG_NEXT = { x: W - 98, y: 442, w: 70, h: 66 };
+const BAG_ITEM_NEXT = { x: 544, y: 442, w: 62, h: 66 };
+const BAG_RESUME = { x: 614, y: 445, w: 300, h: 76 };
+const BAG_DOC = { x: 558, y: 526, w: 372, h: 44 };
+
+function pauseItems() {
+  const p = G.player;
+  if (!p) return [];
+  return p.active ? p.itemsTaken.concat(p.active.def.id) : p.itemsTaken;
 }
 
-// Taken-item grid geometry, shared by the drawing pass and pauseItemHit. The
-// icons shrink to fit any count, so the hit boxes have to be derived from the
-// same numbers rather than hard-coded.
+// 用原始槽位索引标识重复道具。翻页、绘制和命中共用同一份几何数据。
 function pauseItemGrid() {
-  const taken = G.player ? G.player.itemsTaken : [];
-  const rowsN = taken.length > 29 ? 2 : 1;
-  const cols = Math.ceil(taken.length / rowsN);
-  const gap = Math.min(30, (W - 100) / Math.max(cols - 1, 1));
-  return { taken, rowsN, cols, gap, scale: clamp(gap / 38, 0.42, 0.78),
-    gridY: rowsN === 2 ? 452 : 466 };
+  const taken = pauseItems();
+  const large = IS_TOUCH || UIK > 1.1;
+  const cols = large ? 10 : 18, gap = large ? 72 : 40;
+  const capacity = large ? cols : cols * 2;
+  const pages = Math.max(1, Math.ceil(taken.length / capacity));
+  const page = G.pauseItem >= 0 ? Math.floor(G.pauseItem / capacity) : Math.min(G.pausePage, pages - 1);
+  const start = page * capacity, end = Math.min(taken.length, start + capacity);
+  const rowsN = end - start > cols ? 2 : 1;
+  return { taken, rowsN, cols, gap, scale: large ? 1.32 : 0.84,
+    gridY: rowsN === 2 ? 455 : 473, start, end, pages, page, capacity };
 }
+
+function pauseSlot(g, i) {
+  const row = Math.floor((i - g.start) / g.cols);
+  const count = Math.min(g.cols, g.end - g.start - row * g.cols);
+  const x = W / 2 + ((i - g.start) % g.cols - (count - 1) / 2) * g.gap;
+  const id = g.taken[i];
+  return { i, x, y: g.gridY + row * 34, id, def: ITEM_BY_ID[id] || ACTIVE_BY_ID[id] };
+}
+
 function pauseItemHit(cx, cy) {
-  if (!G.paused || G.mapOverlay || G.unlockPanel || !G.player) return null;
+  if (!G.paused || G.mapOverlay || G.unlockPanel || G.mail || G.pauseItem >= 0 || !G.player) return null;
   const g = pauseItemGrid();
-  if (!g.taken.length) return null;
-  const r = 20 * g.scale + 4;
-  for (let i = 0; i < g.taken.length; i++) {
-    const row = Math.floor(i / g.cols), col = i % g.cols;
-    const n = Math.min(g.cols, g.taken.length - row * g.cols);
-    const startX = W / 2 - ((n - 1) * g.gap) / 2;
-    const x = startX + col * g.gap, y = g.gridY + row * 34;
-    if (Math.abs(cx - x) > r || Math.abs(cy - y) > r) continue;
-    const def = ITEM_BY_ID[g.taken[i]];
-    // i + x/y come along so the caller can highlight this exact slot (ids can
-    // repeat) and anchor the tooltip on the icon that was actually hovered
-    if (def) return { i, x, y, id: g.taken[i], def };
+  for (let i = g.start; i < g.end; i++) {
+    const slot = pauseSlot(g, i);
+    if (Math.abs(cx - slot.x) <= g.gap / 2 && Math.abs(cy - slot.y) <= (g.rowsN === 2 ? 17 : 33)) return slot;
   }
   return null;
+}
+
+function pauseBagHit(x, y) {
+  const pinned = G.pauseItem >= 0;
+  if (pauseDocLinkHitXY(x, y)) return { kind: 'doc', idx: -1 };
+  if (pinned && insideBox(x, y, BAG_RESUME)) return { kind: 'resume', idx: -1 };
+  const prev = insideBox(x, y, BAG_PREV);
+  if (prev || insideBox(x, y, pinned ? BAG_ITEM_NEXT : BAG_NEXT)) {
+    const g = pauseItemGrid();
+    if (pinned ? g.taken.length > 1 : g.pages > 1) return { kind: prev ? 'bagPrev' : 'bagNext', idx: -1 };
+  }
+  const item = y >= 437 && y < 510 ? pauseItemHit(x, y) : null;
+  return item ? { kind: 'item', idx: item.i } : { kind: null, idx: -1 };
+}
+
+function stepPauseItem(step) {
+  const g = pauseItemGrid(), n = g.taken.length;
+  if (!n) return;
+  G.pauseItem = G.pauseItem < 0 ? (step > 0 ? g.start : g.end - 1) : (G.pauseItem + n + step) % n;
+  G.pausePage = Math.floor(G.pauseItem / g.capacity);
+}
+
+function renderPauseBag() {
+  const g = pauseItemGrid();
+  const pinned = G.pauseItem >= 0;
+  const hit = pinned ? pauseSlot(g, G.pauseItem) : G.hover.kind === 'item' ? pauseSlot(g, G.hover.idx) : null;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (pinned) {
+    ctx.fillStyle = '#142f3df7'; ctx.fillRect(14, 437, W - 28, 132);
+    ctx.fillStyle = '#c6ae77'; ctx.fillRect(14, 437, W - 28, 2);
+    const multi = g.taken.length > 1;
+    const x = multi ? 106 : 39, end = multi ? 540 : 594;
+    ctx.fillStyle = '#f8e6bd'; ctx.fillRect(x, 445, end - x, 76);
+    ctx.strokeStyle = '#9e7947'; ctx.setLineDash([5, 4]);
+    ctx.strokeRect(x + 4, 449, end - x - 8, 68);
+    ctx.setLineDash([]);
+    Sketch.pose(ctx, x + 44, 483);
+    ctx.scale(1.55, 1.55);
+    drawItemIcon(ctx, 0, 0, hit.def);
+    ctx.restore();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#183845'; ctx.font = 'bold 20px ' + UI_SERIF;
+    ctx.fillText(hit.def.name, x + 86, 469, end - x - 212);
+    ctx.fillStyle = '#8b392a'; ctx.font = 'bold 14px ' + UI_SANS;
+    ctx.textAlign = 'right';
+    const type = hit.def.active ? '主动' : '被动';
+    ctx.fillText(type + ' · ' + (multi ? (hit.i + 1) + '/' + g.taken.length : '已持有'), end - 17, 469, 115);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#183845'; ctx.font = '16px ' + UI_SANS;
+    ctx.fillText(hit.def.desc, x + 86, 499, end - x - 102);
+    drawDeliveryButton(BAG_RESUME, 'resume', 'P', '继续投递', '', true);
+  } else {
+    for (let i = g.start; i < g.end; i++) {
+      const slot = pauseSlot(g, i);
+      if (hit && hit.i === i) {
+        ctx.strokeStyle = '#f8cf77'; ctx.lineWidth = 2;
+        const side = 36 * g.scale + 3;
+        ctx.strokeRect(slot.x - side / 2, slot.y - side / 2, side, side);
+      }
+      Sketch.pose(ctx, slot.x, slot.y);
+      ctx.scale(g.scale, g.scale);
+      drawItemIcon(ctx, 0, 0, slot.def);
+      ctx.restore();
+    }
+  }
+  if (pinned ? g.taken.length > 1 : g.pages > 1) {
+    drawMailButton(BAG_PREV, '←', 'bagPrev');
+    drawMailButton(pinned ? BAG_ITEM_NEXT : BAG_NEXT, '→', 'bagNext');
+  }
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 16px ' + UI_SANS; ctx.fillStyle = '#ffefce';
+  if (pinned) {
+    const hint = !IS_TOUCH && g.taken.length > 1 ? '← → 切换　·　点空白收起详情' : '点空白收起详情　·　保持暂停';
+    ctx.fillText(hint, 276, 545, 480);
+  } else {
+    const pages = g.pages > 1 ? '　' + (g.page + 1) + '/' + g.pages : '';
+    const hint = IS_TOUCH ? '点空白继续' : 'P 继续　·　I 解锁图鉴';
+    const inspect = g.taken.length ? (IS_TOUCH ? '点邮票查看道具' : '点邮票或按 ← → 查看道具') : '切换窗口会自动暂停';
+    const tip = hit ? hit.def.name + '　·　' + hit.def.desc + '　·　点击固定' : inspect + pages + '　·　' + hint;
+    ctx.fillText(tip, W / 2, 523, W - 90);
+  }
+  const doc = pinned ? BAG_DOC : PAUSE_DOC_RECT;
+  ctx.font = '15px ' + UI_SANS;
+  ctx.fillStyle = G.hover.kind === 'doc' ? '#d8efff' : '#adcfed';
+  ctx.fillText('更新日志与玩法说明 ↗', doc.x + doc.w / 2, doc.y + doc.h / 2, doc.w - 20);
+  ctx.restore();
 }
 
 function lbTimeStr(ms) {
@@ -475,54 +681,7 @@ function renderPause() {
   if (showBoard) renderLeaderboardPanel(rx, py, rw);
   else drawFoldGuide(ctx);
 
-  // Taken items: every icon, no names — wrapped and shrunk so any count fits.
-  // Hovering one names it. This panel is the only place a build can be inspected,
-  // and 89 hand-drawn icons with subtle differences are not readable off a grid
-  // scaled down to 0.42×. Geometry comes from pauseItemGrid so the drawing pass
-  // and the hit test can never drift apart.
-  const g = pauseItemGrid();
-  const hot = pauseItemHit(G.hoverPos ? G.hoverPos.x : -1, G.hoverPos ? G.hoverPos.y : -1);
-  if (g.taken.length) {
-    for (let r = 0; r < g.rowsN; r++) {
-      const rowItems = g.taken.slice(r * g.cols, (r + 1) * g.cols);
-      const startX = W / 2 - ((rowItems.length - 1) * g.gap) / 2;
-      rowItems.forEach((id, c) => {
-        const def = ITEM_BY_ID[id];
-        if (!def) return;
-        const x = startX + c * g.gap, y = g.gridY + r * 34;
-        const box = 17 * g.scale + 3;
-        if (hot && hot.i === r * g.cols + c) {
-          ctx.strokeStyle = 'rgba(244,208,63,0.85)';
-          ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.rect(x - box, y - box, box * 2, box * 2); ctx.stroke();
-        }
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.scale(g.scale, g.scale);
-        drawItemIcon(ctx, 0, 0, def);
-        ctx.restore();
-      });
-    }
-    if (hot) drawItemTooltip(ctx, { name: hot.def.name, desc: hot.def.desc, x: hot.x, y: hot.y }, p.coins);
-  }
-
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 19px ' + UI_SERIF;
-  ctx.fillStyle = '#f8edd7';
-  ctx.fillText(IS_TOUCH
-    ? '点击屏幕继续　·　切换窗口会自动暂停'
-    : '按 P 继续　·　按 I 看解锁图鉴　·　切换窗口会自动暂停', W / 2, H - 46);
-
-  // changelog / manual doc link (the one clickable spot on this overlay)
-  const docHot = G.hover.kind === 'doc';
-  const link = '更新日志与玩法说明 · 点这里查看';
-  ctx.font = '15px ' + UI_SANS;
-  ctx.fillStyle = docHot ? '#cfe6ff' : '#8fb8dd';
-  ctx.fillText(link, W / 2, H - 16);
-  const tw = ctx.measureText(link).width;
-  ctx.strokeStyle = docHot ? 'rgba(207,230,255,0.95)' : 'rgba(143,184,221,0.55)';
-  ctx.lineWidth = docHot ? 2 : 1;
-  ctx.beginPath(); ctx.moveTo(W / 2 - tw / 2, H - 12); ctx.lineTo(W / 2 + tw / 2, H - 12); ctx.stroke();
+  renderPauseBag();
   ctx.restore();
 }
 

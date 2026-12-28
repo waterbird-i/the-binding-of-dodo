@@ -14,6 +14,9 @@ const BRANCH_FLOORS = { 4: true, 8: true };
 const G = {
   state: 'menu',          // menu | play | dead | win | dumateOffer
   paused: false,
+  pauseItem: -1,
+  pausePage: 0,
+  codexPage: 0,
   pauseAnim: 0,
   pauseStart: 0,
   player: null,
@@ -110,6 +113,15 @@ const STICK_DEAD = 0.14;
 // the touch controls section); every touch coordinate then needs remapping
 let rot90 = false;
 
+function editSeed() {
+  const v = prompt('输入新局种子（最多 16 位，留空确认可清除）\n种子局不计入排行榜与解锁', G.pendingSeedStr || '');
+  if (v !== null) G.pendingSeedStr = v.trim().toUpperCase().slice(0, 16) || null;
+}
+
+function continueLabel() {
+  return G.continueInfo.tainted || G.dev ? '续局不解锁、不上榜' : '可解锁 · 续局不上榜';
+}
+
 window.addEventListener('keydown', e => {
   // suppress browser defaults before the repeat early-return: holding Tab
   // fires auto-repeat keydowns, and any unprevented one moves focus into
@@ -130,8 +142,16 @@ window.addEventListener('keydown', e => {
     if (['Enter', 'Space', 'Escape', 'KeyL', 'KeyO'].includes(e.code)) turnMail('close');
     return;
   }
-  if (G.state === 'menu' && !G.unlockPanel && e.code === 'KeyC') { resumeCheckpoint(); return; }
-  if (G.state === 'menu' && !G.unlockPanel && e.code === 'KeyO') { openMail('story'); return; }
+  if (G.unlockPanel) {
+    if (compactCodex() && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      G.codexPage = e.code === 'ArrowLeft' ? 0 : 1;
+    } else if (['KeyI', 'Escape', 'Enter', 'Space'].includes(e.code) || (G.state === 'play' && e.code === 'KeyP')) {
+      toggleCodex();
+    }
+    return;
+  }
+  if (G.state === 'menu' && e.code === 'KeyC') { resumeCheckpoint(); return; }
+  if (G.state === 'menu' && e.code === 'KeyO') { openMail('story'); return; }
   if (G.state === 'dead' || G.state === 'win') {
     if (e.code === 'Escape') returnToTitle();
     else if (e.code === 'KeyL' && G.state === 'win') openMail('ending');
@@ -142,12 +162,16 @@ window.addEventListener('keydown', e => {
     // 切到暂停或图鉴后，松开先前按住的 Tab 不得复原战斗。
     if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'KeyI') {
       releaseInput();
-      if (e.code === 'KeyI') G.unlockPanel = true;
+      if (e.code === 'KeyI') toggleCodex();
     }
     return;
   }
-  if (G.paused && !G.unlockPanel && e.code === 'KeyM' && G.slotRaw && !G.saveWarning) { returnToTitle(); return; }
-  if (G.paused && !G.unlockPanel && e.code === 'KeyL') { openMail('archive'); return; }
+  if (G.paused && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    stepPauseItem(e.code === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+  if (G.paused && e.code === 'KeyM' && G.slotRaw && !G.saveWarning) { returnToTitle(); return; }
+  if (G.paused && e.code === 'KeyL') { openMail('archive'); return; }
   if (G.state === 'play' && !G.paused && e.code === 'Enter') {
     e.preventDefault();
     confirmRoomAction();
@@ -159,15 +183,13 @@ window.addEventListener('keydown', e => {
     bufferShot(FIRE_DIRS[e.code], e.code);
   }
   // I toggles the unlock codex; P stays pause-only so the two never collide
-  if (e.code === 'KeyI' || (e.code === 'Escape' && G.unlockPanel)) {
+  if (e.code === 'KeyI') {
     e.preventDefault();
     toggleCodex();
     return;
   }
   if (e.code === 'KeyP' || e.code === 'Escape') {
     e.preventDefault();
-    // P while the codex is up closes it and resumes, same as I
-    if (G.unlockPanel && G.state === 'play') { G.unlockPanel = false; setPaused(false); return; }
     togglePause();
     return;
   }
@@ -209,14 +231,12 @@ window.addEventListener('keydown', e => {
     menuSelectChar((e.code === 'ArrowLeft' || e.code === 'KeyA') ? -1 : 1);
     return;
   }
-  if (G.state === 'menu' && !G.unlockPanel && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
+  if (G.state === 'menu' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
     cycleDifficulty(e.code === 'ArrowUp' ? 1 : -1);
     return;
   }
   if (G.state === 'menu' && e.code === 'KeyS') {
-    // seed entry: same seed -> same floors, same curses, same item rolls
-    const v = prompt('输入种子（任意文字都行 留空取消）\n种子局不计入排行榜与解锁');
-    G.pendingSeedStr = v && v.trim() ? v.trim().toUpperCase().slice(0, 16) : null;
+    editSeed();
     return;
   }
   if ((e.code === 'Enter' || e.code === 'Space') && G.state !== 'play') confirmScreen();
@@ -247,6 +267,12 @@ canvas.addEventListener('pointerdown', e => {
     return;
   }
   if (G.mail) { turnMail(mailHit(x, y)); return; }
+  if (G.unlockPanel) {
+    const action = codexHit(x, y);
+    if (action === 'close') toggleCodex();
+    else if (action) G.codexPage = action === 'next' ? 1 : 0;
+    return;
+  }
   if (G.state === 'dead' || G.state === 'win') {
     if (insideBox(x, y, RESTART_BOX)) confirmScreen();
     else if (insideBox(x, y, TITLE_BOX)) returnToTitle();
@@ -255,11 +281,26 @@ canvas.addEventListener('pointerdown', e => {
   }
   if (G.paused) {
     // 点开的地图可点按关闭。用 Tab 打开的地图只由相应的松键事件关闭。
-    if (G.unlockPanel) { G.unlockPanel = false; setPaused(false); return; }
     if (G.mapOverlay) { if (G.mapSource === 'tap') setPaused(false); return; }
     if (insideBox(x, y, PAUSE_TITLE_BOX) && G.slotRaw && !G.saveWarning) { returnToTitle(); return; }
     if (insideBox(x, y, REREAD_BOX)) { openMail('archive'); return; }
-    if (pauseDocLinkHit(e)) { window.open(LB_DOC_URL, '_blank'); return; }
+    const hit = pauseBagHit(x, y);
+    if (hit.kind === 'doc') { window.open(LB_DOC_URL, '_blank'); return; }
+    if (hit.kind === 'item') { G.pauseItem = hit.idx; return; }
+    if (hit.kind === 'bagPrev' || hit.kind === 'bagNext') {
+      const step = hit.kind === 'bagPrev' ? -1 : 1;
+      if (G.pauseItem >= 0) stepPauseItem(step);
+      else {
+        const g = pauseItemGrid();
+        G.pausePage = (g.page + g.pages + step) % g.pages;
+      }
+      return;
+    }
+    if (G.pauseItem >= 0 && hit.kind !== 'resume') {
+      G.pausePage = pauseItemGrid().page;
+      G.pauseItem = -1;
+      return;
+    }
     setPaused(false); return;
   }
   if (G.state === 'play') {
@@ -278,20 +319,14 @@ canvas.addEventListener('pointerdown', e => {
     return;
   }
   if (G.state === 'menu') {
-    if (G.unlockPanel) { G.unlockPanel = false; return; }
-    const pos = canvasXY(e);
-    // the codex line doubles as a tap target so touch players can open it too
-    if (G.continueInfo && insideBox(x, y, CONTINUE_BOX)) { resumeCheckpoint(); return; }
-    if (insideBox(x, y, POST_BOX)) { openMail('story'); return; }
-    if (menuDiffHit(pos.x, pos.y)) { cycleDifficulty(1); return; }
-    if (menuCodexHit(pos.x, pos.y)) { G.unlockPanel = true; SFX.item(); return; }
-    const hit = menuCharHit(pos.x, pos.y);
-    if (hit >= 0 && hit !== G.charIdx) {
-      menuRotateTo(hit);
-      return;
-    }
-    if (hit === G.charIdx || insideBox(x, y, startButton())) confirmScreen();
-    return;
+    const hit = hoverRegion(x, y);
+    if (hit.kind === 'continue') resumeCheckpoint();
+    else if (hit.kind === 'post') openMail('story');
+    else if (hit.kind === 'diff') cycleDifficulty(1);
+    else if (hit.kind === 'codex') toggleCodex();
+    else if (hit.kind === 'seed') editSeed();
+    else if (hit.kind === 'char' && hit.idx !== G.charIdx) menuRotateTo(hit.idx);
+    else if (hit.kind === 'char' || hit.kind === 'start') confirmScreen();
   }
 });
 
@@ -314,18 +349,19 @@ function hoverRegion(cx, cy) {
     return none;
   }
   if (G.mail) return { kind: mailHit(cx, cy), idx: -1 };
+  if (G.unlockPanel) return { kind: codexHit(cx, cy), idx: -1 };
   if (G.state === 'dead' || G.state === 'win') {
     if (insideBox(cx, cy, RESTART_BOX)) return { kind: 'restart', idx: -1 };
     if (insideBox(cx, cy, TITLE_BOX)) return { kind: 'title', idx: -1 };
     if (G.state === 'win' && insideBox(cx, cy, ENDING_BOX)) return { kind: 'ending', idx: -1 };
   }
   if (G.state === 'menu') {
-    if (G.unlockPanel) return none;
     if (insideBox(cx, cy, POST_BOX)) return { kind: 'post', idx: -1 };
-    if (G.continueInfo && insideBox(cx, cy, CONTINUE_BOX)) return { kind: 'continue', idx: -1 };
-    if (insideBox(cx, cy, startButton())) return { kind: 'start', idx: -1 };
+    if (G.continueInfo && insideBox(cx, cy, deliveryBox(CONTINUE_BOX))) return { kind: 'continue', idx: -1 };
+    if (insideBox(cx, cy, deliveryBox(startButton()))) return { kind: 'start', idx: -1 };
     if (menuDiffHit(cx, cy)) return { kind: 'diff', idx: -1 };
     if (menuCodexHit(cx, cy)) return { kind: 'codex', idx: -1 };
+    if (insideBox(cx, cy, MENU_SEED_BOX)) return { kind: 'seed', idx: -1 };
     const i = menuCharHit(cx, cy);
     return i >= 0 ? { kind: 'char', idx: i } : none;
   }
@@ -333,12 +369,10 @@ function hoverRegion(cx, cy) {
     // paused first: the pause panel is an overlay on a 'play' state, so testing
     // the minimap before it swallowed every panel hit test
     if (G.paused) {
-      if (G.mapOverlay || G.unlockPanel) return none;
+      if (G.mapOverlay) return none;
       if (insideBox(cx, cy, PAUSE_TITLE_BOX) && G.slotRaw && !G.saveWarning) return { kind: 'title', idx: -1 };
       if (insideBox(cx, cy, REREAD_BOX)) return { kind: 'reread', idx: -1 };
-      if (pauseDocLinkHitXY(cx, cy)) return { kind: 'doc', idx: -1 };
-      const it = pauseItemHit(cx, cy);
-      return it ? { kind: 'item', idx: it.i } : none;
+      return pauseBagHit(cx, cy);
     }
     if (roomActionHit(cx, cy)) return { kind: 'action', idx: -1 };
     if (G.floorCurse !== 'lost' && minimapHit(cx, cy)) return { kind: 'map', idx: -1 };
@@ -368,6 +402,7 @@ canvas.addEventListener('pointerleave', () => { G.hoverPos = null; refreshHover(
 // underneath, and closing it resumes play. Shared by the I key and the
 // touch 「图鉴」 button.
 function toggleCodex() {
+  G.codexPage = 0;
   if (G.state === 'menu') {
     G.unlockPanel = !G.unlockPanel;
   } else if (G.state === 'play') {
@@ -489,6 +524,8 @@ function togglePause() { setPaused(!G.paused); }
 
 // drop every held key/touch so the player doesn't drift after refocusing
 function releaseInput() {
+  G.pauseItem = -1;
+  G.pausePage = 0;
   for (const k in keys) keys[k] = false;
   fireStack.length = 0;
   clearBufferedShot();
@@ -817,6 +854,7 @@ function syncUiScale() {
   const r = canvas.getBoundingClientRect();
   const cssW = rot90 ? r.height : r.width;   // game-x runs along this axis
   UIK = cssW > 0 ? clamp(W / cssW, 1, 1.3) : 1;
+  if (!compactCodex()) G.codexPage = 0;
 }
 window.addEventListener('resize', syncUiScale);
 window.addEventListener('orientationchange', syncUiScale);
@@ -865,11 +903,32 @@ function syncAnnounce() {
   let msg = '';
   if (G.confirmReplace) msg = '新开将覆盖续局，请确认或取消';
   else if (G.mail) msg = G.mail.pages[G.mail.index].join('　');
-  else if (G.state === 'menu') msg = IS_TOUCH ? '标题界面　点击开始投递' : '标题界面　按 Enter 开始';
+  else if (G.unlockPanel) {
+    msg = '解锁图鉴　';
+    if (compactCodex()) msg += '第 ' + (G.codexPage + 1) + ' 页，共 2 页　' + (IS_TOUCH ? '点右下角翻页　' : '左右键翻页　');
+    msg += IS_TOUCH ? (compactCodex() ? '点关闭图鉴退出' : '点击屏幕关闭') : 'I 或 Esc 关闭';
+  } else if (G.state === 'menu') {
+    const sel = CHAR_DEFS[G.charIdx];
+    msg = '标题界面　' + sel.name + '　新局难度 ' + diffDef().label;
+    if (G.continueInfo) msg += '　' + (IS_TOUCH ? '' : 'C ') + '继续投递 ' +
+      CHAR_BY_ID[G.continueInfo.charId].name + ' 第 ' + G.continueInfo.floor + ' 层　' + continueLabel();
+    msg += charLocked(sel) ? '　未解锁　' + UNLOCK_DEFS.find(u => u.id === sel.unlock).how
+      : (IS_TOUCH ? '　点击开始投递' : '　按 Enter 新开一局');
+    if (G.pendingSeedStr) msg += '　新局种子 ' + G.pendingSeedStr + '　不解锁、不上榜';
+    if (G.saveWarning) msg += '　' + G.saveWarning;
+  }
   else if (G.state === 'dead') msg = '退回重寄　' + G.deathSource;
   else if (G.state === 'win') msg = G.dumateWin ? '隐藏胜利　此处仍有人收信' : '已送达';
   else if (G.state === 'dumateOffer') msg = 'dumate 抉择　留下旧地址挑战，或把信寄出通关';
-  else if (G.paused) msg = IS_TOUCH ? '已暂停　点击继续' : '已暂停　按 P 继续';
+  else if (G.paused && G.pauseItem >= 0) {
+    const def = ITEM_BY_ID[p.itemsTaken[G.pauseItem]] || p.active.def;
+    msg = '已暂停　第 ' + (G.pauseItem + 1) + ' 件　' + def.name + '　' + def.desc +
+      (IS_TOUCH ? '　点继续投递恢复' : '　左右切换，按 P 继续');
+  } else if (G.paused) {
+    msg = '已暂停　';
+    if (p.itemsTaken.length || p.active) msg += IS_TOUCH ? '点邮票查看，' : '左右键查看道具，';
+    msg += IS_TOUCH ? '点空白继续' : '按 P 继续';
+  }
   else if (G.toast) msg = G.toast.title + '，' + G.toast.desc;
   else if (p) msg = '生命 ' + (G.floorCurse === 'unknown' ? '未知' : p.hp / 2 + ' 心') + '　金币 ' + p.coins + '　炸弹 ' + p.bombs;
   if (msg === srLast) return;
